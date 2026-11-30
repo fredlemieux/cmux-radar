@@ -73,12 +73,13 @@ func resolved(_ requestID: String?, stamp: Stamp) -> CmuxSignal {
 }
 
 /// The session a hook frame belongs to. The payload's surface and workspace win; the frame's are
-/// the fallback (the payload's surface is sometimes null).
+/// the fallback (the payload's surface is sometimes null). Only the session id is required: cmux
+/// sends a null cwd when the agent gave none, and an empty cwd leaves the session's own in place.
 func sessionContext(_ frame: WireFrame) -> SessionContext? {
-    if let payload = frame.payload, let sessionID = payload.sessionID, let cwd = payload.cwd {
+    if let payload = frame.payload, let sessionID = payload.sessionID {
         return SessionContext(
             id: SessionID(sessionID),
-            cwd: cwd,
+            cwd: payload.cwd ?? "",
             workspaceID: payload.workspaceID ?? frame.workspaceID,
             surfaceID: payload.surfaceID ?? frame.surfaceID,
         )

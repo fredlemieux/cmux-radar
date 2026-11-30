@@ -64,10 +64,21 @@ enum FrameEnvelopeTests {
             #expect(decodeFrame(eventFrame("agent.hook.PreToolUse", payload: payload)) == .ignored)
         }
 
-        @Test func `a hook without a working directory is ignored`() {
-            var payload = hookPayload("PreToolUse", phase: "received")
+        /// cmux publishes a hook without a cwd as `"cwd": null`; the reducer keeps the session's own.
+        @Test func `a null working directory decodes as empty`() {
+            var payload = hookPayload("Stop", phase: "completed", result: acknowledged())
             payload["cwd"] = nil as String?
-            #expect(decodeFrame(eventFrame("agent.hook.PreToolUse", payload: payload)) == .ignored)
+            let expected = SessionContext(id: SessionID(sessionID), cwd: "", workspaceID: workspaceID, surfaceID: surfaceID)
+            #expect(decodeFrame(eventFrame("agent.hook.Stop", payload: payload)) == .event(.stopped(expected, stamp: fixtureStamp)))
+        }
+
+        @Test func `a missing working directory decodes as empty`() {
+            var payload = hookPayload("SessionEnd", phase: "received")
+            payload.removeValue(forKey: "cwd")
+            #expect(decodeFrame(eventFrame("agent.hook.SessionEnd", payload: payload)) == .event(.sessionEnded(
+                SessionID(sessionID),
+                stamp: fixtureStamp,
+            )))
         }
     }
 
