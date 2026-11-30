@@ -20,7 +20,8 @@ struct WireFrame: Decodable {
     }
 }
 
-/// The agent-hook payload. Text fields are redacted by cmux, so only identity and timing remain.
+/// An event payload: an agent hook's (text fields are redacted by cmux, so only identity and
+/// timing remain), or a socket reply's (`feed.item.resolved`: `method`, `params`, `result`).
 struct WirePayload: Decodable {
     let sessionID: String?
     let cwd: String?
@@ -30,18 +31,28 @@ struct WirePayload: Decodable {
     let hookEventName: String?
     let toolName: String?
     let hookRequestID: String?
-    let requestID: String?
+    /// The params of the socket reply a `feed.item.resolved` frame reports.
+    let params: WireReplyParams?
     /// Feed's answer to the hook, on the `completed` phase.
     let result: WireHookResult?
 
     enum CodingKeys: String, CodingKey {
-        case cwd, phase, result
+        case cwd, phase, result, params
         case sessionID = "session_id"
         case workspaceID = "workspace_id"
         case surfaceID = "surface_id"
         case hookEventName = "hook_event_name"
         case toolName = "tool_name"
         case hookRequestID = "_opencode_request_id"
+    }
+}
+
+/// `feed.permission.reply`, `feed.question.reply` and `feed.exit_plan.reply` params, which
+/// `CmuxSocketEventMapper.publishResult` copies into `feed.item.resolved` as sent.
+struct WireReplyParams: Decodable {
+    let requestID: String?
+
+    enum CodingKeys: String, CodingKey {
         case requestID = "request_id"
     }
 }

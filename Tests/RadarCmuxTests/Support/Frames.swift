@@ -229,3 +229,30 @@ func resolvedResult(_ hook: DecisionHook) -> [String: Any?] {
 func timedOutResult() -> [String: Any?] {
     ["status": "timed_out", "item_id": feedItemID]
 }
+
+/// The `feed.item.resolved` frame cmux publishes after a successful v2 socket reply
+/// (`CmuxSocketEventMapper.publishResult`): the method, its params as sent, and its result.
+func replyFrame(_ method: String, params: [String: Any?], seq: UInt64 = 42) -> String {
+    eventFrame(
+        "feed.item.resolved",
+        seq: seq,
+        source: "socket.v2",
+        workspace: nil,
+        surface: nil,
+        payload: ["method": method, "params": params, "result": ["delivered": true] as [String: Any?]],
+    )
+}
+
+extension DecisionHook {
+    /// This decision's reply as Radar or the cmux CLI sends it.
+    func replyFrame(seq: UInt64 = 42) -> String {
+        switch self {
+        case .permission:
+            RadarCmuxTests.replyFrame("feed.permission.reply", params: ["request_id": requestID, "mode": "once"], seq: seq)
+        case .question:
+            RadarCmuxTests.replyFrame("feed.question.reply", params: ["request_id": requestID, "selections": ["Feature flag"]], seq: seq)
+        case .plan:
+            RadarCmuxTests.replyFrame("feed.exit_plan.reply", params: ["request_id": requestID, "mode": "manual"], seq: seq)
+        }
+    }
+}

@@ -110,13 +110,18 @@ enum FrameDecoderTests {
     }
 
     struct FeedItemResolved {
-        @Test func `resolves the replied request`() {
-            let frame = eventFrame("feed.item.resolved", payload: ["request_id": permissionRequestID, "mode": "once"])
-            #expect(decodeFrame(frame) == .event(.decisionResolved(requestID: permissionRequestID, stamp: fixtureStamp)))
+        @Test(arguments: DecisionHook.allCases)
+        func `resolves the replied request`(hook: DecisionHook) {
+            #expect(decodeFrame(hook.replyFrame()) == .event(.decisionResolved(requestID: hook.requestID, stamp: fixtureStamp)))
         }
 
         @Test func `without a request id is ignored`() {
-            #expect(decodeFrame(eventFrame("feed.item.resolved", payload: ["mode": "once"])) == .ignored)
+            #expect(decodeFrame(replyFrame("feed.permission.reply", params: ["mode": "once"])) == .ignored)
+        }
+
+        @Test func `a request id outside the params is ignored`() {
+            let frame = eventFrame("feed.item.resolved", payload: ["request_id": permissionRequestID, "mode": "once"])
+            #expect(decodeFrame(frame) == .ignored)
         }
     }
 

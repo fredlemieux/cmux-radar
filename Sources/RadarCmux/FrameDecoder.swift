@@ -38,10 +38,12 @@ func resumed(_ resume: WireResume?) -> CmuxSignal {
     return .ignored
 }
 
+/// `feed.item.resolved` is published only for replies sent over the v2 socket (Radar, the cmux CLI
+/// and TUI), not for clicks in cmux's own Feed panel, so `feed.item.completed` is the main close.
 func eventSignal(_ frame: WireFrame, stamp: Stamp) -> CmuxSignal {
     let name = frame.name ?? ""
     if name == "feed.item.resolved" {
-        return resolved(frame.payload?.requestID, stamp: stamp)
+        return resolved(frame.payload?.params?.requestID, stamp: stamp)
     }
     if name == "feed.item.completed", isDecisionHook(frame.payload?.hookEventName) {
         return decisionCompleted(frame.payload, stamp: stamp)
