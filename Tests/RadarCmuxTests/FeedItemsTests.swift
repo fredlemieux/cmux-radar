@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: n/a — FeedItems.swift has no operators Muter mutates (0 mutants on 2026-11-24)
+// MUTATION-VERIFIED: killed 3/3 mutants on 2026-12-01 (FeedItems.swift; Wire*.swift have no operators Muter mutates, so the fixtures carry the weight)
 import Foundation
 @testable import RadarCmux
 import RadarCore

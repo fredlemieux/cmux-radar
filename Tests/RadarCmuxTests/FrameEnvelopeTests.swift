@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 9/9 mutants on 2026-11-24 (FrameDecoder.swift)
+// MUTATION-VERIFIED: see FrameDecoderTests.swift (same subject, FrameDecoder.swift; counted once there)
 import Foundation
 import PropertyBased
 @testable import RadarCmux

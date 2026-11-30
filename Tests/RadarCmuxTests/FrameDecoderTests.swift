@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 9/9 mutants on 2026-11-24 (FrameDecoder.swift)
+// MUTATION-VERIFIED: killed 9/9 mutants on 2026-12-01 (FrameDecoder.swift, with FrameEnvelopeTests; few mutants, so the source-shaped fixtures carry the weight)
 import Foundation
 @testable import RadarCmux
 import RadarCore
