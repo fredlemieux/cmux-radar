@@ -38,6 +38,10 @@ snapshots-record: ## Re-record every snapshot reference image
 	RADAR_RECORD_SNAPSHOTS=1 swift test $(TEST_FLAGS) || true
 	@echo "Re-run 'make test' to verify the recorded images."
 
+.PHONY: run
+run: ## Launch the menu bar app against the running cmux
+	swift run $(TEST_FLAGS) RadarApp
+
 .PHONY: catalog
 catalog: ## Launch the component catalog (Storybook); COMPONENT=Name opens one directly
 	COMPONENT="$(COMPONENT)" swift run $(TEST_FLAGS) RadarCatalog
