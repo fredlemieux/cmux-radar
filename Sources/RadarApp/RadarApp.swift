@@ -59,15 +59,19 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The popover's body: the Classic popover, plus a notice line and Quit (an accessory app has no
-/// menu to quit from).
+/// The popover's body: the Classic popover, or what to do while cmux can't be reached, plus a
+/// notice line and Quit (an accessory app has no menu to quit from).
 struct PopoverContent: View {
     let store: RadarStore
 
     var body: some View {
         @Bindable var store = store
         VStack(spacing: 8) {
-            ClassicPopover(sessions: store.cards, drafts: $store.drafts, actions: store.actions, onOpenCmux: openCmux)
+            if let message = connectionMessage(store.connection) {
+                ConnectionNotice(message: message)
+            } else {
+                ClassicPopover(sessions: store.cards, drafts: $store.drafts, actions: store.actions, onOpenCmux: openCmux)
+            }
             HStack {
                 if let notice = store.notice {
                     Text(notice).font(.caption).foregroundStyle(.secondary).lineLimit(2)
