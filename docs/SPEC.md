@@ -72,10 +72,10 @@ enum PendingDecision {
 | Event | New state |
 |---|---|
 | `agent.hook.UserPromptSubmit`, `agent.hook.PreToolUse`, `feed` `toolUse` | `working` |
-| `feed.item.received` kind `permissionRequest` | `needsPermission` + `pending` |
-| `feed.item.received` kind `question` | `needsAnswer` + `pending` |
-| `feed.item.received` kind `exitPlan` | `needsPlanApproval` + `pending` |
-| `feed.item.resolved` / `feed.item.completed` for the pending `request_id` | back to `working`, `pending = nil` |
+| `agent.hook.PermissionRequest` (phase `received`), text from its `feed.list` item (kind `permissionRequest`) | `needsPermission` + `pending` |
+| `agent.hook.AskUserQuestion` (phase `received`), text from its `feed.list` item (kind `question`) | `needsAnswer` + `pending` |
+| `agent.hook.ExitPlanMode` (phase `received`), text from its `feed.list` item (kind `exitPlan`) | `needsPlanApproval` + `pending` |
+| `feed.item.completed` with `result.status` `resolved`, or `feed.item.resolved`, for the pending `request_id` | back to `working`, `pending = nil` |
 | `agent.hook.Stop` (phase `completed`) | `waiting` |
 | `notification.created` titled "Waiting" for a known surface | `waiting` (fallback when hooks are missing) |
 | `waiting` with no activity for > 2 h (configurable) | `idle` |
@@ -250,7 +250,12 @@ Swift Testing, one behaviour per test, nested `@Suite`s per feature and scenario
 3. Can the menu bar app run unsandboxed (needed for the Unix socket and `~/.cmuxterm`)? Mac App Store distribution would then be out; Homebrew + notarised DMG only.
 4. Should Radar also offer itself as a cmux Dock control (`dock.json`) for users who don't want a menu bar icon?
 5. ~~Are Feed `request_id`s unique across sessions?~~ Resolved: yes, they embed the session id and a timestamp.
-6. Which events mark a permission or question as decided or expired? Hook telemetry arrives as `feed.item.received` then `feed.item.completed`; the decision items still need a live capture before the adapter maps them.
+6. ~~Which events mark a permission or question as decided or expired?~~ Resolved from the cmux 0.64.22 source:
+   - A decision arrives as `agent.hook.PermissionRequest`, `agent.hook.AskUserQuestion` or `agent.hook.ExitPlanMode`. cmux's CLI renames Claude's `PermissionRequest` for the AskUserQuestion and ExitPlanMode tools to the tool's name (`FeedEventClassifier.dedicatedApprovalEvent`), and Feed holds all three (`FeedCoordinator.isBlockingDecisionEvent`).
+   - Every hook phase is published twice, as `agent.hook.<HookEventName>` and `feed.item.<phase>`, with the same payload (`CmuxEventBus.publishWorkstreamEvent`). `received` is published when Feed accepts the hook.
+   - `completed` follows when the user decides or when Feed stops waiting after 120 s. `payload.result.status` says which: `resolved` (with the `decision`) or `timed_out` (`TerminalController+FeedAcknowledgment.swift`, `FeedSocketEncoding.payload`). A timed-out item turns `expired` in `feed.list`, and the agent falls back to its own terminal prompt. Telemetry hooks complete at once with `acknowledged`.
+   - `feed.item.resolved` is published only after a successful socket reply (`feed.permission.reply`, `feed.question.reply`, `feed.exit_plan.reply`), with the request id at `payload.params.request_id` (`CmuxSocketEventMapper.publishResult`). Clicks in cmux's own Feed panel don't produce it, and cmux answers `delivered: true` even when Feed had already stopped waiting, so `feed.item.completed` is the signal to rely on.
+   - Still worth a live capture: committing scrubbed real frames as golden test fixtures. The mapping no longer depends on one.
 
 ## Design references
 

@@ -9,10 +9,11 @@ public enum RadarEvent: Equatable, Sendable {
     case promptSubmitted(SessionContext, stamp: Stamp)
     /// `agent.hook.PreToolUse` or a Feed `toolUse` item: the agent is working.
     case toolStarted(SessionContext, stamp: Stamp)
-    /// `feed.item.received` of kind `permissionRequest`, `question` or `exitPlan`.
+    /// `agent.hook.PermissionRequest`, `AskUserQuestion` or `ExitPlanMode` (phase `received`), with
+    /// the text read from its Feed item (`permissionRequest`, `question` or `exitPlan`).
     case decisionRequested(SessionContext, PendingDecision, stamp: Stamp)
-    /// `feed.item.resolved` / `feed.item.completed`. Feed keys these by request id, so the reducer
-    /// finds the session holding it.
+    /// `feed.item.completed` with status `resolved`, or `feed.item.resolved`. Feed keys these by
+    /// request id, so the reducer finds the session holding it.
     case decisionResolved(requestID: String, stamp: Stamp)
     /// `agent.hook.Stop` with phase `completed`: the agent finished its turn.
     case stopped(SessionContext, stamp: Stamp)
