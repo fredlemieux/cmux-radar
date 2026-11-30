@@ -29,7 +29,8 @@ let package = Package(
         // Pure domain logic. No UI, no I/O.
         .target(name: "RadarCore", swiftSettings: strict),
 
-        // Decodes cmux frames and Feed items into RadarCore events. Pure: no sockets, no files.
+        // Decodes cmux frames and Feed items into RadarCore events, and talks to the cmux socket.
+        // All logic is pure; the socket I/O is one thin file (CmuxSocket.swift).
         .target(name: "RadarCmux", dependencies: ["RadarCore"], swiftSettings: strict),
 
         // Dumb SwiftUI components. Know only their inputs.
