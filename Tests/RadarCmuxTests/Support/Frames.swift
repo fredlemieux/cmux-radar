@@ -1,6 +1,7 @@
 // MUTATION-VERIFIED: n/a — shared fixtures
 import Foundation
 import RadarCore
+import Testing
 
 /// Hand-written frames shaped like cmux 0.64.22's `cmux events` output. Ids and paths are made up.
 let sessionID = "claude-11111111-2222-3333-4444-555555555555"
@@ -13,20 +14,37 @@ let permissionRequestID = "\(sessionID)-PermissionRequest-Bash-1764000000000"
 /// 2026-11-24T10:00:00.250Z, the time every fixture frame occurred at.
 let occurred = Date(timeIntervalSince1970: 1_795_514_400.25)
 
-/// A JSON value written as a Swift literal; `nil` becomes JSON `null`.
+/// A JSON value written as a Swift literal; `nil` becomes JSON `null`. A literal
+/// `JSONSerialization` can't encode fails the test, so a broken fixture can't pass as "ignored".
 func json(_ object: [String: Any?]) -> String {
-    let data = (try? JSONSerialization.data(withJSONObject: cleaned(object), options: [.sortedKeys])) ?? Data()
-    return String(bytes: data, encoding: .utf8) ?? ""
+    jsonText(cleaned(object))
+}
+
+/// The JSON text of an already-cleaned value; records a test failure when it can't be encoded.
+func jsonText(_ value: Any) -> String {
+    guard JSONSerialization.isValidJSONObject(value),
+          let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
+          let text = String(bytes: data, encoding: .utf8)
+    else {
+        Issue.record("fixture is not encodable as JSON: \(value)")
+        return ""
+    }
+    return text
 }
 
 /// Swaps `nil` for `NSNull`, at every depth, so `JSONSerialization` accepts the literal.
-private func cleaned(_ object: [String: Any?]) -> [String: Any] {
-    object.mapValues { value in
-        if let nested = value as? [String: Any?] {
-            return cleaned(nested)
-        }
-        return value ?? NSNull()
+func cleaned(_ object: [String: Any?]) -> [String: Any] {
+    object.mapValues(cleanedValue)
+}
+
+private func cleanedValue(_ value: Any?) -> Any {
+    if let nested = value as? [String: Any?] {
+        return cleaned(nested)
     }
+    if let list = value as? [Any?] {
+        return list.map(cleanedValue)
+    }
+    return value ?? NSNull()
 }
 
 func hookPayload(

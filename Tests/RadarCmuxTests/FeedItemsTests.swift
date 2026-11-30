@@ -6,9 +6,7 @@ import Testing
 
 /// A `feed.list` response holding `items`, encoded the way cmux sends it.
 private func feedList(_ items: [[String: Any?]]) -> Data {
-    let text = json(["items": nil])
-    let encoded = items.map(json).joined(separator: ",")
-    return Data(text.replacingOccurrences(of: "null", with: "[\(encoded)]").utf8)
+    Data(json(["items": items]).utf8)
 }
 
 private func item(_ kind: String, requestID: String? = permissionRequestID, extra: [String: Any?] = [:]) -> [String: Any?] {
