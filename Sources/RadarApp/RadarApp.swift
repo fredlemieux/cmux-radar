@@ -1,0 +1,88 @@
+internal import AppKit
+internal import Foundation
+internal import RadarCmux
+internal import RadarUI
+internal import SwiftUI
+
+/// The menu bar app: the Classic popover bound to live cmux sessions. `make run`.
+@main
+struct RadarApp: App {
+    @NSApplicationDelegateAdaptor(RadarAppDelegate.self) private var delegate
+    @State private var store = RadarStore(client: CmuxClient(socketPath: discoverSocketPath()), home: NSHomeDirectory())
+
+    var body: some Scene {
+        MenuBarExtra {
+            PopoverContent(store: store)
+                .radarTheme(.classic)
+                .task { store.start() }
+        } label: {
+            MenuBarLabel(summary: StatusSummary(store.cards), connection: store.connection)
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+/// No Dock icon and no main window: Radar lives in the menu bar only.
+final class RadarAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
+}
+
+/// The socket the running cmux recorded, found the way the cmux CLI finds it.
+func discoverSocketPath() -> String {
+    let home = NSHomeDirectory()
+    var contents: [String?] = []
+    for marker in socketMarkerPaths(home: home) {
+        contents.append(try? String(contentsOfFile: marker, encoding: .utf8))
+    }
+    return resolveSocketPath(environment: ProcessInfo.processInfo.environment, markerContents: contents, home: home)
+}
+
+/// The menu bar item. Menu bar labels are drawn as a template image, so this is a glyph plus the
+/// number of sessions that need the user, or a warning glyph while cmux can't be reached.
+struct MenuBarLabel: View {
+    let summary: StatusSummary
+    let connection: CmuxConnection
+
+    var body: some View {
+        if connection == .connected || connection == .connecting {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .accessibilityLabel("cmux radar")
+            if summary.needingYou > 0 {
+                Text(String(summary.needingYou))
+            }
+        } else {
+            Image(systemName: "exclamationmark.triangle")
+                .accessibilityLabel("cmux radar can't reach cmux")
+        }
+    }
+}
+
+/// The popover's body: the Classic popover, plus a notice line and Quit (an accessory app has no
+/// menu to quit from).
+struct PopoverContent: View {
+    let store: RadarStore
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(spacing: 8) {
+            ClassicPopover(sessions: store.cards, drafts: $store.drafts, actions: store.actions, onOpenCmux: openCmux)
+            HStack {
+                if let notice = store.notice {
+                    Text(notice).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+func openCmux() {
+    NSRunningApplication.runningApplications(withBundleIdentifier: "com.cmuxterm.app").first?.activate()
+}

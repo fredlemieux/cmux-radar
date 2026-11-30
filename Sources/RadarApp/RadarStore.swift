@@ -1,0 +1,170 @@
+internal import AppKit
+internal import Foundation
+internal import Observation
+internal import os
+internal import RadarCmux
+internal import RadarCore
+internal import RadarUI
+
+/// The live app state: reads cmux's event stream into the reducer and sends the user's answers
+/// back. Every decision is a pure function in RadarCmux or `CardMapping`; this class only does the
+/// I/O and keeps the result on the main actor for SwiftUI.
+@Observable
+final class RadarStore {
+    private(set) var state = RadarState()
+    private(set) var connection = CmuxConnection.connecting
+    private(set) var now = Date()
+    /// The last thing that went wrong with an answer, shown under the popover until the next one.
+    private(set) var notice: String?
+    var drafts: [String: String] = [:]
+
+    @ObservationIgnored private let client: CmuxClient
+    @ObservationIgnored private let home: String
+    @ObservationIgnored private var hasBootstrapped = false
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private let log = Logger(subsystem: "cmux-radar", category: "store")
+
+    init(client: CmuxClient, home: String) {
+        self.client = client
+        self.home = home
+    }
+
+    var cards: [SessionCardModel] {
+        cardModels(state, now: now, home: home)
+    }
+
+    /// Starts reading cmux and ticking the clock. Replays what cmux still holds (from seq 0), so
+    /// recently active sessions appear straight away.
+    func start() {
+        let stream = client.events(startingAfter: 0)
+        tasks.append(Task { [weak self] in
+            for await update in stream {
+                await self?.handle(update)
+            }
+        })
+        tasks.append(Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        })
+    }
+
+    var actions: SessionActions {
+        SessionActions(
+            reply: { [weak self] id, text in self?.perform(.reply(text), on: id) },
+            pick: { [weak self] id, option in self?.perform(.pick(option.index), on: id) },
+            allow: { [weak self] id in self?.perform(.allow, on: id) },
+            always: { [weak self] id in self?.perform(.always, on: id) },
+            deny: { [weak self] id in self?.perform(.deny, on: id) },
+            jump: { [weak self] id in self?.perform(.jump, on: id) },
+        )
+    }
+
+    private func tick() {
+        now = Date()
+        apply(.tick(now))
+    }
+
+    private func apply(_ event: RadarEvent) {
+        state = reduce(state, event)
+    }
+
+    private func handle(_ update: CmuxStreamUpdate) async {
+        switch update {
+        case let .problem(problem):
+            log.info("cmux stream: \(String(describing: problem), privacy: .public)")
+            connection = CmuxConnection(problem)
+        case let .line(line):
+            await handle(decodeFrame(line))
+        }
+    }
+
+    private func handle(_ signal: CmuxSignal) async {
+        switch signal {
+        case let .event(event):
+            apply(event)
+        case let .decisionPending(context, requestID, _, stamp):
+            await lookUp(context, requestID: requestID, stamp: stamp)
+        case let .resumed(gap, nextSeq):
+            await resumed(gap: gap, nextSeq: nextSeq)
+        case .ignored:
+            break
+        }
+    }
+
+    /// The stream redacts the decision's text; Feed has it.
+    private func lookUp(_ context: SessionContext, requestID: String, stamp: Stamp) async {
+        let listed = await feedList() ?? []
+        if let event = decisionEvent(context, requestID: requestID, stamp: stamp, listed: listed) {
+            apply(event)
+        }
+    }
+
+    private func resumed(gap: Bool, nextSeq: UInt64) async {
+        connection = .connected
+        if cmuxRestarted(state, nextSeq: nextSeq) {
+            state = RadarState()
+        }
+        guard needsBootstrap(gap: gap, hasBootstrapped: hasBootstrapped), let listed = await feedList() else {
+            return
+        }
+        hasBootstrapped = true
+        let stamp = Stamp(seq: bootstrapSeq(nextSeq: nextSeq), time: Date())
+        for event in bootstrapEvents(listed, stamp: stamp) {
+            apply(event)
+        }
+    }
+
+    private func feedList() async -> [FeedDecision]? {
+        do {
+            return try await decodeFeedListReply(client.call(feedListRequest()))
+        } catch {
+            log.error("feed.list failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    /// Re-checks the action against the session as it is now, then sends it.
+    private func perform(_ intent: CardIntent, on cardID: String) {
+        guard let session = state.sessions[SessionID(cardID)], let action = sessionAction(for: intent, on: session) else {
+            notice = "That card changed before the answer was sent."
+            return
+        }
+        guard isAllowed(action, on: session, now: Date()) else {
+            notice = refusalNotice(for: action)
+            return
+        }
+        notice = nil
+        if case .reply = action, let card = cardModel(session, now: now, home: home, policy: .standard) {
+            drafts[draftKey(for: card)] = nil
+        }
+        if action == .jump {
+            openCmux()
+        }
+        Task { await send(cmuxRequests(for: action, on: session)) }
+    }
+
+    private func send(_ requests: [CmuxRequest]) async {
+        for request in requests {
+            let reply: CmuxReply
+            do {
+                reply = try await decodeReply(client.call(request))
+            } catch {
+                reply = .failed(code: "socket", message: String(describing: error))
+            }
+            if reply != .success {
+                notice = "cmux didn't accept \(request.method): \(String(describing: reply))"
+                return
+            }
+        }
+    }
+}
+
+/// Why an action wasn't sent, for the notice line.
+nonisolated func refusalNotice(for action: SessionAction) -> String {
+    if case .reply = action {
+        return "Radar only types into a session that is waiting and has a terminal tab to type into."
+    }
+    return "This decision is no longer open, or Feed has stopped waiting for it. Jump to the tab to answer it there."
+}

@@ -21,6 +21,7 @@ let package = Package(
         .library(name: "RadarCmux", targets: ["RadarCmux"]),
         .library(name: "RadarUI", targets: ["RadarUI"]),
         .executable(name: "RadarCatalog", targets: ["RadarCatalog"]),
+        .executable(name: "RadarApp", targets: ["RadarApp"]),
     ],
     dependencies: [
         .package(url: "https://github.com/x-sheep/swift-property-based", exact: "2.0.1"),
@@ -42,6 +43,9 @@ let package = Package(
         // Component catalog app — the project's Storybook. `make catalog`.
         .executableTarget(name: "RadarCatalog", dependencies: ["RadarUI", "RadarStories"], swiftSettings: uiSettings),
 
+        // The menu bar app: binds RadarCore and RadarCmux to the RadarUI popover. `make run`.
+        .executableTarget(name: "RadarApp", dependencies: ["RadarCore", "RadarCmux", "RadarUI"], swiftSettings: uiSettings),
+
         // Snapshot testing without XCTest (see docs/adr/0002).
         .target(name: "RadarSnapshot", swiftSettings: strict),
 
@@ -61,6 +65,12 @@ let package = Package(
                 "RadarCore",
                 .product(name: "PropertyBased", package: "swift-property-based"),
             ],
+            swiftSettings: strict,
+        ),
+
+        .testTarget(
+            name: "RadarAppTests",
+            dependencies: ["RadarApp", "RadarCore", "RadarUI"],
             swiftSettings: strict,
         ),
 
