@@ -27,7 +27,7 @@ Everything below was verified against **cmux 0.64.22** (`cmux capabilities`, `cm
 
 | Need | Source | Notes |
 |---|---|---|
-| Live activity | `events.stream` / `cmux events --category agent --category feed --category notification` | NDJSON frames with `seq`, `name`, `workspace_id`, `surface_id`, `payload`. Resumable via `--after <seq>` / cursor file. Replay buffer 4,096 events; `ack.resume.gap` signals a gap. |
+| Live activity | `events.stream` / `cmux events --category agent --category feed --category notification` | NDJSON frames with `seq`, `name`, `workspace_id`, `surface_id`, `payload`. Resumable via `--after <seq>` / cursor file. Replay buffer 4,096 events; `ack.resume.gap` signals a gap. `seq` is per cmux process: every frame carries a `boot_id`, which changes when cmux restarts (`CmuxEventBus`). |
 | Agent lifecycle | `agent.hook.<HookEventName>` events | e.g. `agent.hook.Stop`, `agent.hook.UserPromptSubmit`, `agent.hook.SessionEnd`. Payload has `session_id` (`claude-<uuid>`), `cwd`, `surface_id` (sometimes `null`), `phase` (`received`/`completed`). **Text fields are redacted**; only lengths are included. |
 | Pending decisions | `feed.list { pending_only }`, `feed.item.received` / `feed.item.completed` events | Each item has `id`, `kind`, `status`, `workstream_id` (the session id), `cwd`, `created_at`, and, by kind, `request_id`, `tool_name`, `tool_input` (JSON string), `question_prompt`, `question_options` (`id`, `label`, `description`), `questions`, `text`. So the question and command text comes from `feed.list`, not from `workstream.jsonl`. `request_id` embeds the session id and a millisecond timestamp, so it is unique across sessions. Item kinds seen: `permissionRequest`, `question`, `exitPlan`, `stop`, `userPrompt`, `toolUse`, `toolResult`, `sessionStart`, `sessionEnd`. |
 | Answering decisions | `feed.permission.reply { request_id, mode }` with mode `once`/`always`/`all`/`bypass`/`deny` (no deny message); `feed.question.reply { request_id, selections: [String] }`; `feed.exit_plan.reply { request_id, mode, feedback? }` with mode `ultraplan`/`bypassPermissions`/`autoAccept`/`manual`/`deny` | Verified in cmux source. Feed holds the agent's hook for up to **120 s**; after that the agent falls back to its own in-terminal prompt. |
@@ -113,9 +113,9 @@ Known v1 limits:
 1. Read `claude-hook-sessions.json` → initial sessions (title, cwd, surface, last message).
 2. `feed.list` → any decisions still pending.
 3. `notification.list` → tab titles and unread waiting flags.
-4. Subscribe to events from the persisted `seq` (`~/Library/Application Support/cmux-radar/events.seq`).
-5. If `ack.resume.gap` is true, redo steps 1–3, then continue.
-6. Persist `seq` only after the event has been reduced.
+4. Subscribe to events from the persisted `seq` (`~/Library/Application Support/cmux-radar/events.seq`), which is stored with the `boot_id` it belongs to.
+5. If `ack.resume.gap` is true, redo steps 1–3, then continue. If the ack's `boot_id` differs from the persisted one, cmux restarted: its `seq` started again at 1, and its `gap` flag only compares the requested `seq` with the new process's range, so it can miss the restart. Start from an empty state and redo steps 1–3, because `seq`s from two boots don't compare.
+6. Persist `seq` and `boot_id` only after the event has been reduced.
 
 ## 4. Actions
 

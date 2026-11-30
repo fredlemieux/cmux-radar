@@ -94,7 +94,8 @@ public enum PendingDecision: Equatable, Sendable {
 ///
 /// Order comes from `seq`, never the clock: hooks, Feed and notifications stamp times from
 /// different moments, so wall-clock order can disagree with the stream's. Bootstrap snapshots use
-/// the stream position they were read at.
+/// the stream position they were read at. cmux numbers its stream per process: seqs from before
+/// and after a cmux restart don't compare, so a restart rebuilds the state from empty.
 public struct Stamp: Equatable, Sendable {
     public let seq: UInt64
     public let time: Date

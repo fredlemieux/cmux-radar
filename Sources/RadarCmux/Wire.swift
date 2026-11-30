@@ -4,6 +4,8 @@ internal import Foundation
 /// optional: frames we don't understand decode to `.ignored` instead of failing.
 struct WireFrame: Decodable {
     let type: String?
+    /// The cmux process that wrote the frame; `seq` restarts at 1 with each one.
+    let bootID: String?
     let seq: UInt64?
     let name: String?
     let occurredAt: String?
@@ -14,6 +16,7 @@ struct WireFrame: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case type, seq, name, payload, resume
+        case bootID = "boot_id"
         case occurredAt = "occurred_at"
         case workspaceID = "workspace_id"
         case surfaceID = "surface_id"

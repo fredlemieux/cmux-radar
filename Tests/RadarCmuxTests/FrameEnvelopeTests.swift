@@ -107,11 +107,18 @@ enum FrameEnvelopeTests {
 
     struct Ack {
         @Test func `reports a gap`() {
-            #expect(decodeFrame(ackFrame(gap: true, nextSeq: 100)) == .resumed(gap: true, nextSeq: 100))
+            #expect(decodeFrame(ackFrame(gap: true, nextSeq: 100)) == .resumed(gap: true, nextSeq: 100, bootID: bootID))
         }
 
         @Test func `reports a clean resume`() {
-            #expect(decodeFrame(ackFrame(gap: false, nextSeq: 100)) == .resumed(gap: false, nextSeq: 100))
+            #expect(decodeFrame(ackFrame(gap: false, nextSeq: 100)) == .resumed(gap: false, nextSeq: 100, bootID: bootID))
+        }
+
+        /// cmux restarts `seq` at 1 under a new boot id and only flags a gap from the seq bounds,
+        /// so the caller compares boot ids to spot a restart.
+        @Test func `reports the cmux boot it belongs to`() {
+            let other = "0F221057-0000-0000-0000-00000000B008"
+            #expect(decodeFrame(ackFrame(gap: false, nextSeq: 100, boot: other)) == .resumed(gap: false, nextSeq: 100, bootID: other))
         }
 
         @Test func `without a next sequence is ignored`() {
@@ -119,7 +126,11 @@ enum FrameEnvelopeTests {
         }
 
         @Test func `without a gap flag is a clean resume`() {
-            #expect(decodeFrame(json(["type": "ack", "resume": ["next_seq": 7] as [String: Any?]])) == .resumed(gap: false, nextSeq: 7))
+            #expect(decodeFrame(json(["type": "ack", "resume": ["next_seq": 7] as [String: Any?]])) == .resumed(
+                gap: false,
+                nextSeq: 7,
+                bootID: nil,
+            ))
         }
     }
 

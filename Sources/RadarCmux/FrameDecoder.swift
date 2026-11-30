@@ -8,7 +8,12 @@ public enum CmuxSignal: Equatable, Sendable {
     /// caller fetches the Feed item by `requestID` (`feed.list`) and builds the decision from it.
     case decisionPending(SessionContext, requestID: String, tool: String, stamp: Stamp)
     /// The subscription ack. `gap` means events were lost: re-bootstrap before continuing.
-    case resumed(gap: Bool, nextSeq: UInt64)
+    ///
+    /// `bootID` names the cmux process. cmux restarts `seq` at 1 under a new boot id, and its
+    /// `gap` only compares the requested seq with this process's bounds, so it can miss a
+    /// restart. Persist `bootID` with the seq: a different one is a restart, to be handled as a
+    /// gap rebuilt from an empty state, because seqs from two boots don't compare (`Stamp`).
+    case resumed(gap: Bool, nextSeq: UInt64, bootID: String?)
     /// Heartbeats, duplicates and events Radar doesn't use.
     case ignored
 }
@@ -23,7 +28,7 @@ public func decodeFrame(_ line: String) -> CmuxSignal {
 
 func signal(for frame: WireFrame) -> CmuxSignal {
     if frame.type == "ack" {
-        return resumed(frame.resume)
+        return resumed(frame.resume, bootID: frame.bootID)
     }
     if frame.type == "event", let seq = frame.seq, let time = frame.occurredAt.flatMap(cmuxDate) {
         return eventSignal(frame, stamp: Stamp(seq: seq, time: time))
@@ -31,9 +36,9 @@ func signal(for frame: WireFrame) -> CmuxSignal {
     return .ignored
 }
 
-func resumed(_ resume: WireResume?) -> CmuxSignal {
+func resumed(_ resume: WireResume?, bootID: String?) -> CmuxSignal {
     if let nextSeq = resume?.nextSeq {
-        return .resumed(gap: resume?.gap == true, nextSeq: nextSeq)
+        return .resumed(gap: resume?.gap == true, nextSeq: nextSeq, bootID: bootID)
     }
     return .ignored
 }
