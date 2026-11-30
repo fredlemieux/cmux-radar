@@ -1,0 +1,155 @@
+public import RadarCore
+
+// The decisions the app's store makes around the socket: what a user action sends, what a Feed
+// lookup means to the reducer, and when to re-read Feed. Pure; the store only does the I/O.
+
+/// Whether Radar is talking to cmux, for the menu bar popover.
+public enum CmuxConnection: Equatable, Sendable {
+    case connecting
+    case connected
+    /// cmux refused Radar; the user has to change cmux's socket control mode.
+    case refused(String)
+    /// cmux isn't reachable (not running, or no socket yet).
+    case unavailable(String)
+
+    /// The state a stream problem leaves the connection in. A dropped connection is being retried.
+    public init(_ problem: CmuxProblem) {
+        switch problem {
+        case let .refused(message):
+            self = .refused(message)
+        case let .unavailable(message):
+            self = .unavailable(message)
+        case .dropped:
+            self = .connecting
+        }
+    }
+}
+
+/// The socket calls that carry out `action` on `session`, in order; empty when there's nothing
+/// to send (no surface to type into, or no open decision to answer). Callers check `isAllowed`
+/// first. Methods and params verified against cmux 0.64.22 (docs/SPEC.md §4).
+public func cmuxRequests(for action: SessionAction, on session: Session) -> [CmuxRequest] {
+    var requests: [CmuxRequest] = []
+    switch action {
+    case let .reply(text):
+        requests = typing(text, into: session)
+    case let .allow(scope, requestID):
+        requests = [permissionReply(requestID, mode: scope == .always ? "always" : "once")]
+    case let .deny(_, requestID):
+        requests = [permissionReply(requestID, mode: "deny")]
+    case let .answer(optionIDs, requestID):
+        requests = [questionReply(requestID, selections: labels(of: optionIDs, in: session.pending))]
+    case let .approvePlan(requestID):
+        requests = [planReply(requestID, mode: "manual", feedback: nil)]
+    case let .rejectPlan(feedback, requestID):
+        requests = [planReply(requestID, mode: "deny", feedback: feedback)]
+    case .jump:
+        requests = jump(to: session)
+    }
+    return requests
+}
+
+/// `surface.send_text` pastes without submitting, so `surface.send_key enter` follows.
+func typing(_ text: String, into session: Session) -> [CmuxRequest] {
+    guard let surfaceID = session.surfaceID else {
+        return []
+    }
+    var target: [String: CmuxValue] = ["surface_id": .string(surfaceID)]
+    if let workspaceID = session.workspaceID {
+        target["workspace_id"] = .string(workspaceID)
+    }
+    return [
+        CmuxRequest(method: "surface.send_text", params: target.merging(["text": .string(text)]) { _, new in new }),
+        CmuxRequest(method: "surface.send_key", params: target.merging(["key": .string("enter")]) { _, new in new }),
+    ]
+}
+
+/// cmux's `feed.jump` only reports whether it knows the workstream (it doesn't focus anything
+/// over the socket in 0.64.22), so a known surface is also focused with `surface.focus`.
+func jump(to session: Session) -> [CmuxRequest] {
+    var requests = [CmuxRequest(method: "feed.jump", params: ["workstream_id": .string(session.id.rawValue)])]
+    if let surfaceID = session.surfaceID {
+        var params: [String: CmuxValue] = ["surface_id": .string(surfaceID)]
+        if let workspaceID = session.workspaceID {
+            params["workspace_id"] = .string(workspaceID)
+        }
+        requests.append(CmuxRequest(method: "surface.focus", params: params))
+    }
+    return requests
+}
+
+func permissionReply(_ requestID: String, mode: String) -> CmuxRequest {
+    CmuxRequest(method: "feed.permission.reply", params: ["request_id": .string(requestID), "mode": .string(mode)])
+}
+
+func questionReply(_ requestID: String, selections: [String]) -> CmuxRequest {
+    CmuxRequest(method: "feed.question.reply", params: ["request_id": .string(requestID), "selections": .strings(selections)])
+}
+
+/// Approving sends `manual` (edits still ask), the conservative choice cmux's own Feed TUI makes
+/// when the plan names no default mode. Rejecting is mode `deny`.
+func planReply(_ requestID: String, mode: String, feedback: String?) -> CmuxRequest {
+    var params: [String: CmuxValue] = ["request_id": .string(requestID), "mode": .string(mode)]
+    if let feedback {
+        params["feedback"] = .string(feedback)
+    }
+    return CmuxRequest(method: "feed.exit_plan.reply", params: params)
+}
+
+/// cmux answers a question with option labels, not ids. An id the question doesn't list is sent
+/// as is.
+func labels(of optionIDs: [String], in decision: PendingDecision?) -> [String] {
+    var byID: [String: String] = [:]
+    if case let .question(_, questions)? = decision {
+        for option in questions.flatMap(\.options) {
+            byID[option.id] = option.label
+        }
+    }
+    return optionIDs.map { byID[$0] ?? $0 }
+}
+
+/// The decision a pending signal names, built from Feed's copy of it (the stream redacts the
+/// text). Nil when Feed no longer holds it: it was answered or timed out before the lookup,
+/// which is also how replayed, long-resolved requests are dropped.
+public func decisionEvent(
+    _ context: SessionContext,
+    requestID: String,
+    stamp: Stamp,
+    listed: [FeedDecision],
+) -> RadarEvent? {
+    for item in listed where item.decision.requestID == requestID {
+        return .decisionRequested(context, item.decision, stamp: stamp)
+    }
+    return nil
+}
+
+/// A `feed.list` read as reducer events: each held decision opens on its session, then any other
+/// open decision is closed. `stamp` is the stream position the list was read at.
+public func bootstrapEvents(_ listed: [FeedDecision], stamp: Stamp) -> [RadarEvent] {
+    var events: [RadarEvent] = []
+    for item in listed {
+        events.append(.decisionRequested(SessionContext(id: item.sessionID, cwd: item.cwd), item.decision, stamp: stamp))
+    }
+    events.append(decisionsListed(listed, stamp: stamp))
+    return events
+}
+
+/// The position a bootstrap read sits at: the last event before `nextSeq`.
+public func bootstrapSeq(nextSeq: UInt64) -> UInt64 {
+    nextSeq > 0 ? nextSeq - 1 : 0
+}
+
+/// cmux restarted when the stream's next position is at or behind events Radar already applied.
+/// Its sequence numbers start again, so every new event would look stale: start over.
+public func cmuxRestarted(_ state: RadarState, nextSeq: UInt64) -> Bool {
+    for session in state.sessions.values where session.lastSeq >= nextSeq {
+        return true
+    }
+    return false
+}
+
+/// Feed is read on the first ack (anything already pending) and after a gap (decisions may have
+/// opened or closed unseen). A clean resume replays what was missed, so it needs no read.
+public func needsBootstrap(gap: Bool, hasBootstrapped: Bool) -> Bool {
+    gap || !hasBootstrapped
+}

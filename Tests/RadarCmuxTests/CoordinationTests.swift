@@ -1,0 +1,189 @@
+// MUTATION-VERIFIED: not yet run
+import Foundation
+import RadarCmux
+import RadarCore
+import Testing
+
+private let stamp = Stamp(seq: 9, time: occurred)
+private let context = SessionContext(id: SessionID(sessionID), cwd: cwd, workspaceID: workspaceID, surfaceID: surfaceID)
+private let question = PendingDecision.question(
+    requestID: "q1",
+    questions: [Question(prompt: "Which?", options: [QuestionOption(id: "a", label: "Alpha"), QuestionOption(id: "b", label: "Beta")])],
+)
+
+private func session(surface: String? = surfaceID, pending: PendingDecision? = nil) -> Session {
+    var session = Session(
+        context: SessionContext(id: SessionID(sessionID), cwd: cwd, workspaceID: workspaceID, surfaceID: surface),
+        state: .waiting,
+        at: stamp,
+    )
+    session.pending = pending
+    return session
+}
+
+private func requests(_ action: SessionAction, on target: Session = session()) -> [CmuxRequest] {
+    cmuxRequests(for: action, on: target)
+}
+
+enum CoordinationTests {
+    struct Replying {
+        @Test func `pastes the text into the session's surface`() {
+            #expect(requests(.reply("ship it")).first == CmuxRequest(method: "surface.send_text", params: [
+                "surface_id": .string(surfaceID), "workspace_id": .string(workspaceID), "text": .string("ship it"),
+            ]))
+        }
+
+        @Test func `then presses enter`() {
+            #expect(requests(.reply("ship it")).last == CmuxRequest(method: "surface.send_key", params: [
+                "surface_id": .string(surfaceID), "workspace_id": .string(workspaceID), "key": .string("enter"),
+            ]))
+        }
+
+        @Test func `sends nothing without a surface`() {
+            #expect(requests(.reply("ship it"), on: session(surface: nil)).isEmpty)
+        }
+    }
+
+    struct Permissions {
+        @Test func `allows once`() {
+            #expect(requests(.allow(.once, requestID: "r1")) == [CmuxRequest(
+                method: "feed.permission.reply",
+                params: ["request_id": .string("r1"), "mode": .string("once")],
+            )])
+        }
+
+        @Test func `allows always`() {
+            #expect(requests(.allow(.always, requestID: "r1")).first?.params["mode"] == .string("always"))
+        }
+
+        @Test func `denies without a message, which cmux doesn't take`() {
+            #expect(requests(.deny(message: "no", requestID: "r1")) == [CmuxRequest(
+                method: "feed.permission.reply",
+                params: ["request_id": .string("r1"), "mode": .string("deny")],
+            )])
+        }
+    }
+
+    struct Questions {
+        @Test func `answers with the option's label`() {
+            #expect(requests(.answer(optionIDs: ["b"], requestID: "q1"), on: session(pending: question)) == [CmuxRequest(
+                method: "feed.question.reply",
+                params: ["request_id": .string("q1"), "selections": .strings(["Beta"])],
+            )])
+        }
+
+        @Test func `sends an unknown option id as is`() {
+            let sent = requests(.answer(optionIDs: ["zzz"], requestID: "q1"), on: session(pending: question))
+            #expect(sent.first?.params["selections"] == .strings(["zzz"]))
+        }
+    }
+
+    struct Plans {
+        @Test func `approves in manual mode`() {
+            #expect(requests(.approvePlan(requestID: "p1")) == [CmuxRequest(
+                method: "feed.exit_plan.reply",
+                params: ["request_id": .string("p1"), "mode": .string("manual")],
+            )])
+        }
+
+        @Test func `rejects with mode deny and the feedback`() {
+            #expect(requests(.rejectPlan(feedback: "smaller", requestID: "p1")) == [CmuxRequest(
+                method: "feed.exit_plan.reply",
+                params: ["request_id": .string("p1"), "mode": .string("deny"), "feedback": .string("smaller")],
+            )])
+        }
+
+        @Test func `rejects without feedback when there is none`() {
+            #expect(requests(.rejectPlan(feedback: nil, requestID: "p1")).first?.params["feedback"] == nil)
+        }
+    }
+
+    struct Jumping {
+        @Test func `asks Feed to jump to the workstream`() {
+            #expect(requests(.jump).first == CmuxRequest(method: "feed.jump", params: ["workstream_id": .string(sessionID)]))
+        }
+
+        @Test func `focuses the known surface`() {
+            #expect(requests(.jump).last == CmuxRequest(
+                method: "surface.focus",
+                params: ["surface_id": .string(surfaceID), "workspace_id": .string(workspaceID)],
+            ))
+        }
+
+        @Test func `only asks Feed without a surface`() {
+            #expect(requests(.jump, on: session(surface: nil)).count == 1)
+        }
+    }
+
+    struct Lookups {
+        let listed = [FeedDecision(sessionID: SessionID(sessionID), cwd: cwd, decision: question)]
+
+        @Test func `opens the decision Feed still holds`() {
+            let event = decisionEvent(context, requestID: "q1", stamp: stamp, listed: listed)
+            #expect(event == .decisionRequested(context, question, stamp: stamp))
+        }
+
+        @Test func `drops a request Feed no longer holds`() {
+            #expect(decisionEvent(context, requestID: "gone", stamp: stamp, listed: listed) == nil)
+        }
+    }
+
+    struct Bootstrapping {
+        let listed = [FeedDecision(sessionID: SessionID(sessionID), cwd: cwd, decision: question)]
+
+        @Test func `opens each held decision on its session`() {
+            let opened = RadarEvent.decisionRequested(SessionContext(id: SessionID(sessionID), cwd: cwd), question, stamp: stamp)
+            #expect(bootstrapEvents(listed, stamp: stamp).first == opened)
+        }
+
+        @Test func `then closes every other decision`() {
+            #expect(bootstrapEvents(listed, stamp: stamp).last == .decisionsListed(requestIDs: ["q1"], stamp: stamp))
+        }
+
+        @Test func `sits just before the stream's next position`() {
+            #expect(bootstrapSeq(nextSeq: 12) == 11)
+        }
+
+        @Test func `sits at zero on a fresh stream`() {
+            #expect(bootstrapSeq(nextSeq: 0) == 0)
+        }
+
+        @Test func `reads Feed on the first ack`() {
+            #expect(needsBootstrap(gap: false, hasBootstrapped: false))
+        }
+
+        @Test func `reads Feed after a gap`() {
+            #expect(needsBootstrap(gap: true, hasBootstrapped: true))
+        }
+
+        @Test func `skips Feed on a clean resume`() {
+            #expect(!needsBootstrap(gap: false, hasBootstrapped: true))
+        }
+    }
+
+    struct Restarts {
+        let state = RadarState(sessions: [SessionID(sessionID): session()])
+
+        @Test func `spots a stream that went back to a position already applied`() {
+            #expect(cmuxRestarted(state, nextSeq: 9))
+        }
+
+        @Test func `continues a stream that moved on`() {
+            #expect(!cmuxRestarted(state, nextSeq: 10))
+        }
+    }
+
+    struct Connection {
+        @Test func `is refused when cmux refuses`() {
+            #expect(CmuxConnection(.refused("denied")) == .refused("denied"))
+        }
+
+        @Test func `is unavailable without a socket`() {
+            #expect(CmuxConnection(.unavailable("no socket")) == .unavailable("no socket"))
+        }
+
+        @Test func `is reconnecting after a drop`() {
+            #expect(CmuxConnection(.dropped("closed")) == .connecting)
+        }
+    }
+}
