@@ -27,6 +27,7 @@ struct WireFeedItem: Decodable {
     /// An `exitPlan` item's tool input, as JSON text.
     let plan: String?
     let questionPrompt: String?
+    let questionMultiSelect: WireFlag?
     let questionOptions: [WireOption]?
     let questions: [WireQuestion]?
 
@@ -37,18 +38,36 @@ struct WireFeedItem: Decodable {
         case toolName = "tool_name"
         case toolInput = "tool_input"
         case questionPrompt = "question_prompt"
+        case questionMultiSelect = "question_multi_select"
         case questionOptions = "question_options"
     }
 }
 
 struct WireQuestion: Decodable {
+    let id: String?
     let prompt: String?
+    let multiSelect: WireFlag?
     let options: [WireOption]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, prompt, options
+        case multiSelect = "multi_select"
+    }
 }
 
 struct WireOption: Decodable {
     let id: String?
-    let label: String
+    let label: String?
+}
+
+/// A JSON boolean; anything else reads as false.
+struct WireFlag: Decodable {
+    let isSet: Bool
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        isSet = (try? container.decode(Bool.self)) ?? false
+    }
 }
 
 /// A value in the tool input object. Only strings matter to Radar; anything else is `.other`.

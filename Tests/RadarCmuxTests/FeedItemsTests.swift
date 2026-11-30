@@ -67,44 +67,71 @@ enum FeedItemsTests {
         }
     }
 
+    /// `FeedSocketEncoding.questionDict`: cmux gives a question without an id `q<n>` and an option
+    /// without one `opt<n>`, counted per question (`WorkstreamStore.makeQuestion`). Claude's
+    /// AskUserQuestion sends neither.
     struct QuestionItems {
-        private let options: [[String: Any?]] = [
-            ["id": "opt-1", "label": "Feature flag", "description": "Ship dark"],
-            ["id": "opt-2", "label": "Everyone", "description": nil],
+        private let rollout: [[String: Any?]] = [
+            ["id": "opt0", "label": "Feature flag", "description": "Ship dark"],
+            ["id": "opt1", "label": "Everyone"],
         ]
+        private let docs: [[String: Any?]] = [["id": "opt0", "label": "README"], ["id": "opt1", "label": "CHANGELOG"]]
+        private let requestID = DecisionHook.question.requestID
+
+        private func questionItem() -> [String: Any?] {
+            item("question", requestID: requestID, extra: [
+                "title": "AskUserQuestion",
+                "questions": [
+                    ["id": "q0", "multi_select": false, "header": "Rollout", "prompt": "How should it ship?", "options": rollout],
+                    ["id": "q1", "multi_select": true, "header": "Docs", "prompt": "Which docs change?", "options": docs],
+                ],
+                "question_prompt": "How should it ship?",
+                "question_multi_select": false,
+                "question_options": rollout,
+            ])
+        }
+
+        private func questions(_ item: [String: Any?]) -> [Question] {
+            if case let .question(_, questions)? = decision(item) {
+                return questions
+            }
+            return []
+        }
 
         @Test func `reads every question asked`() {
-            let questions: [[String: Any?]] = [
-                ["header": "Rollout", "id": "q-1", "multi_select": false, "prompt": "How should it ship?", "options": options],
-                ["header": "Docs", "id": "q-2", "multi_select": true, "prompt": "Update the docs?", "options": []],
-            ]
-            let expected = PendingDecision.question(requestID: permissionRequestID, questions: [
-                Question(
-                    prompt: "How should it ship?",
-                    options: [QuestionOption(id: "opt-1", label: "Feature flag"), QuestionOption(id: "opt-2", label: "Everyone")],
-                ),
-                Question(prompt: "Update the docs?", options: []),
-            ])
-            #expect(decision(item("question", extra: ["questions": questions])) == expected)
+            #expect(questions(questionItem()).map(\.prompt) == ["How should it ship?", "Which docs change?"])
+        }
+
+        @Test func `keeps each question's id`() {
+            #expect(questions(questionItem()).map(\.id) == ["q0", "q1"])
+        }
+
+        @Test func `knows a multiple-choice question from a single-choice one`() {
+            #expect(questions(questionItem()).map(\.multiSelect) == [false, true])
+        }
+
+        @Test func `keeps cmux's option ids and labels`() {
+            let expected = [QuestionOption(id: "opt0", label: "README"), QuestionOption(id: "opt1", label: "CHANGELOG")]
+            #expect(questions(questionItem()).last?.options == expected)
+        }
+
+        @Test func `belongs to its request`() {
+            #expect(decision(questionItem())?.requestID == requestID)
         }
 
         @Test func `falls back to the single prompt`() {
-            let request = item("question", extra: ["question_prompt": "How should it ship?", "question_options": options])
-            let expected = PendingDecision.question(requestID: permissionRequestID, questions: [
-                Question(
-                    prompt: "How should it ship?",
-                    options: [QuestionOption(id: "opt-1", label: "Feature flag"), QuestionOption(id: "opt-2", label: "Everyone")],
-                ),
+            let legacy = item("question", extra: [
+                "question_prompt": "How should it ship?",
+                "question_multi_select": true,
+                "question_options": rollout,
             ])
-            #expect(decision(request) == expected)
+            let options = [QuestionOption(id: "opt0", label: "Feature flag"), QuestionOption(id: "opt1", label: "Everyone")]
+            #expect(questions(legacy) == [Question(prompt: "How should it ship?", options: options, multiSelect: true)])
         }
 
-        @Test func `uses the label when an option has no id`() {
-            let request = item("question", extra: ["question_prompt": "Ship?", "question_options": [["label": "Yes"]]])
-            let expected = PendingDecision.question(requestID: permissionRequestID, questions: [
-                Question(prompt: "Ship?", options: [QuestionOption(id: "Yes", label: "Yes")]),
-            ])
-            #expect(decision(request) == expected)
+        @Test func `an option without a label is labelled by its id`() {
+            let request = item("question", extra: ["questions": [["id": "q0", "prompt": "Ship?", "options": [["id": "opt0"]]]]])
+            #expect(questions(request).first?.options == [QuestionOption(id: "opt0", label: "opt0")])
         }
 
         @Test func `has no questions when cmux sends none`() {

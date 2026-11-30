@@ -92,18 +92,30 @@ func inputField(_ key: String, of toolInput: String?) -> String? {
 func questions(_ item: WireFeedItem) -> [Question] {
     var result: [Question] = []
     for question in item.questions ?? [] {
-        result.append(Question(prompt: question.prompt ?? "", options: options(question.options)))
+        result.append(Question(
+            prompt: question.prompt ?? "",
+            options: options(question.options),
+            id: question.id ?? "",
+            multiSelect: question.multiSelect?.isSet == true,
+        ))
     }
     if result.isEmpty, let prompt = item.questionPrompt {
-        result.append(Question(prompt: prompt, options: options(item.questionOptions)))
+        result.append(Question(
+            prompt: prompt,
+            options: options(item.questionOptions),
+            multiSelect: item.questionMultiSelect?.isSet == true,
+        ))
     }
     return result
 }
 
+/// cmux always sends an option's id and label; like cmux's own store, a missing label falls back
+/// to the id, and a missing id to the label.
 func options(_ wire: [WireOption]?) -> [QuestionOption] {
     var result: [QuestionOption] = []
     for option in wire ?? [] {
-        result.append(QuestionOption(id: option.id ?? option.label, label: option.label))
+        let label = option.label ?? option.id ?? ""
+        result.append(QuestionOption(id: option.id ?? label, label: label))
     }
     return result
 }
