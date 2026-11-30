@@ -115,6 +115,13 @@ enum FrameDecoderTests {
             #expect(decodeFrame(hook.replyFrame()) == .event(.decisionResolved(requestID: hook.requestID, stamp: fixtureStamp)))
         }
 
+        /// A socket reply produces both, in either order; the reducer closes the request once.
+        @Test(arguments: DecisionHook.allCases)
+        func `names the same request as the Feed completion`(hook: DecisionHook) {
+            let completed = hook.frame("feed.item.completed", phase: "completed", result: resolvedResult(hook))
+            #expect(decodeFrame(hook.replyFrame()) == decodeFrame(completed))
+        }
+
         @Test func `without a request id is ignored`() {
             #expect(decodeFrame(replyFrame("feed.permission.reply", params: ["mode": "once"])) == .ignored)
         }

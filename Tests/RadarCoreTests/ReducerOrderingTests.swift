@@ -118,4 +118,26 @@ enum ReducerOrderingTests {
             #expect(reduce(start, .stopped(context("claude-api"), stamp: stamp(5))) == start)
         }
     }
+
+    /// A socket reply closes a request twice: cmux publishes `feed.item.resolved` for the reply and
+    /// `feed.item.completed` for the woken hook, in either order.
+    struct WhenADecisionIsResolvedTwice {
+        let resolved = reduce(
+            radar(session("claude-api", .needsPermission, pending: permission, pendingSince: epoch)),
+            .decisionResolved(requestID: "req-1", stamp: stamp(5)),
+        )
+
+        @Test func `the second close changes nothing`() {
+            #expect(reduce(resolved, .decisionResolved(requestID: "req-1", stamp: stamp(6))) == resolved)
+        }
+
+        @Test func `a second close from earlier in the stream changes nothing`() {
+            #expect(reduce(resolved, .decisionResolved(requestID: "req-1", stamp: stamp(6, seq: 4))) == resolved)
+        }
+
+        @Test func `a late close leaves a newer decision open`() {
+            let asked = reduce(resolved, .decisionRequested(context("claude-api"), question, stamp: stamp(7)))
+            #expect(reduce(asked, .decisionResolved(requestID: "req-1", stamp: stamp(8))).sessions[api]?.pending == question)
+        }
+    }
 }
