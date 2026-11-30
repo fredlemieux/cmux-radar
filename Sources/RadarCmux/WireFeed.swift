@@ -13,12 +13,14 @@ struct WireFeedItem: Decodable {
     let requestID: String?
     let toolName: String?
     let toolInput: String?
+    /// An `exitPlan` item's tool input, as JSON text.
+    let plan: String?
     let questionPrompt: String?
     let questionOptions: [WireOption]?
     let questions: [WireQuestion]?
 
     enum CodingKeys: String, CodingKey {
-        case kind, cwd, questions
+        case kind, cwd, questions, plan
         case workstreamID = "workstream_id"
         case requestID = "request_id"
         case toolName = "tool_name"

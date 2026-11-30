@@ -112,15 +112,34 @@ enum FeedItemsTests {
         }
     }
 
+    /// cmux stores ExitPlanMode's whole tool input, as JSON text, in the item's `plan`, cut to 8,000
+    /// characters (`FeedSocketEncoding.itemDict`, `WorkstreamStore.decode`).
     struct ExitPlan {
-        @Test func `takes the plan from the tool input`() {
-            let request = item("exitPlan", extra: ["tool_input": json(["plan": "1. Migrate\n2. Backfill"])])
-            #expect(decision(request) == .plan(requestID: permissionRequestID, plan: "1. Migrate\n2. Backfill"))
+        private func planItem(_ plan: String?, truncated: Bool = false) -> [String: Any?] {
+            var extra: [String: Any?] = ["title": "ExitPlanMode", "plan": plan, "plan_summary": "1. Migrate", "default_mode": "manual"]
+            if truncated {
+                extra["plan_truncated"] = true
+            }
+            return item("exitPlan", requestID: DecisionHook.plan.requestID, extra: extra)
         }
 
-        @Test func `has an empty plan when the input has none`() {
-            let request = item("exitPlan", extra: ["tool_input": json(["plan": 3])])
-            #expect(decision(request) == .plan(requestID: permissionRequestID, plan: ""))
+        @Test func `takes the plan from the tool input cmux stored`() {
+            let decoded = decision(planItem(json(["plan": "1. Migrate\n2. Backfill"])))
+            #expect(decoded == .plan(requestID: DecisionHook.plan.requestID, plan: "1. Migrate\n2. Backfill"))
+        }
+
+        @Test func `keeps a truncated plan as the text cmux sent`() {
+            let cut = String(json(["plan": "1. Migrate\n2. Backfill"]).prefix(20)) + "..."
+            #expect(decision(planItem(cut, truncated: true)) == .plan(requestID: DecisionHook.plan.requestID, plan: cut))
+        }
+
+        @Test func `keeps tool input without a text plan as is`() {
+            let input = json(["plan": 3])
+            #expect(decision(planItem(input)) == .plan(requestID: DecisionHook.plan.requestID, plan: input))
+        }
+
+        @Test func `has an empty plan when cmux sends none`() {
+            #expect(decision(planItem(nil)) == .plan(requestID: DecisionHook.plan.requestID, plan: ""))
         }
     }
 

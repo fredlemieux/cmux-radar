@@ -51,7 +51,7 @@ func pendingDecision(_ item: WireFeedItem, requestID: String) -> PendingDecision
     case "question":
         .question(requestID: requestID, questions: questions(item))
     case "exitPlan":
-        .plan(requestID: requestID, plan: inputField("plan", of: item.toolInput) ?? "")
+        .plan(requestID: requestID, plan: planText(item.plan))
     default:
         nil
     }
@@ -60,6 +60,12 @@ func pendingDecision(_ item: WireFeedItem, requestID: String) -> PendingDecision
 /// What a permission request wants to run: the `command` of a shell tool, else the raw input.
 func commandText(_ toolInput: String?) -> String {
     inputField("command", of: toolInput) ?? toolInput ?? ""
+}
+
+/// cmux stores ExitPlanMode's whole tool input in `plan`; the plan is its `plan` field. Past 8,000
+/// characters cmux cuts the text and appends `...`, which no longer parses, so it is kept as sent.
+func planText(_ plan: String?) -> String {
+    inputField("plan", of: plan) ?? plan ?? ""
 }
 
 /// A string field of the tool input, which cmux sends as a JSON-encoded string.
