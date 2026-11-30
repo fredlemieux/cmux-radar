@@ -2,7 +2,7 @@
 
 > See every AI coding agent running in [cmux](https://cmux.com) from your menu bar: which ones are working, which are waiting on you, and what they're asking. Answer without switching tabs.
 
-**Status:** pre-alpha. Toolchain in place; components in progress.
+**Status:** pre-alpha. A first menu bar app runs against a live cmux; see [What works today](#what-works-today).
 
 ---
 
@@ -68,8 +68,58 @@ Apps                 menu bar app (MenuBarExtra) · cmux sidebar extension
 
 ## Requirements
 
-- macOS 14+
-- cmux 0.64+ with agent hooks enabled (`cmux hooks setup`)
+- macOS 14 or later
+- Swift 6.2 or later: Xcode 26 or later, or the Command Line Tools (`xcode-select --install`)
+- cmux 0.64.22 or later (the socket contract was verified against 0.64.22), with agent hooks enabled (`cmux hooks setup`)
+
+## Run it
+
+```sh
+make run          # or: swift run RadarApp
+```
+
+The app lives in the menu bar only (no Dock icon, no window). Click the radar icon to open the popover; **Quit** is at the bottom of it. There is no app bundle yet, so it runs from the build directory and stops when you quit it.
+
+### One-time cmux setting: Automation mode
+
+cmux's default socket mode only accepts commands from processes started inside its own terminals. Radar runs on its own, so cmux refuses it until you allow local automation clients:
+
+1. In cmux, open **Settings** (⌘,) and go to **Automation**.
+2. Set **Socket Control Mode** to **Automation mode** ("Allow external local automation clients from this macOS user").
+
+cmux applies the change straight away and Radar retries every few seconds, so there's no need to restart either app. Radar never changes cmux's settings itself. Password mode isn't supported yet.
+
+### What works today
+
+| Works | Notes |
+|---|---|
+| Live session list | Read from cmux's event stream. On launch Radar replays the events cmux still holds, so recently active sessions show up straight away. Statuses: working, waiting, idle; ended sessions are hidden. |
+| Permission requests | Allow (once), Always and Deny, sent through cmux Feed, with a countdown until Feed stops waiting. |
+| Questions | The question and its options as chips; picking one answers it. |
+| Plans | Allow or Always approves the plan (cmux's `manual` mode, so edits still ask); Deny rejects it. |
+| Replies | Typed into the session's terminal tab, only while the session is waiting and has a tab to type into. |
+| Jump | Focuses the session's tab in cmux. |
+| Connection states | Clear instructions when cmux refuses Radar or isn't running; reconnects and resumes on its own. |
+
+Answering (permissions, questions, plans, replies, jump) follows cmux's socket contract and is covered by unit tests, but hasn't been exercised against a live agent yet.
+
+Not yet:
+
+- Session names come from the working directory, not the cmux tab title.
+- No "what happened" summary or suggested replies: the event stream redacts text, and the reader for cmux's local state files isn't built yet.
+- Answering a question by typing free text (pick an option, or jump to the tab).
+- Remembering the stream position between launches; each launch starts from what cmux still holds.
+- Password mode, the `⌥Space` inbox, the Radar skin, global hotkeys, an app bundle and launch at login.
+
+### Troubleshooting the connection
+
+| Symptom | Fix |
+|---|---|
+| Warning triangle in the menu bar; the popover says "cmux isn't letting Radar connect" | cmux is in its default socket mode. Switch it to Automation mode (above). Radar connects within a few seconds. |
+| The popover says "cmux isn't running" | Start cmux. If it is running, check which socket Radar is using (below). |
+| It connected from one terminal but not another | Started from inside a cmux terminal, Radar counts as a cmux process and may be let in without Automation mode. Started anywhere else, it needs Automation mode. |
+| Which socket is Radar using? | `CMUX_SOCKET_PATH` if set; otherwise the path cmux writes to `~/.local/state/cmux/last-socket-path` (or the older `~/Library/Application Support/cmux/last-socket-path`). |
+| What is Radar seeing? | `log stream --predicate 'subsystem == "cmux-radar"'` prints each connection change and failed call. |
 
 ## Development
 
@@ -78,6 +128,7 @@ Apps                 menu bar app (MenuBarExtra) · cmux sidebar extension
 ```sh
 make bootstrap   # Homebrew tools (SwiftLint, SwiftFormat, lefthook) + git hooks
 make check       # lint + build + test: what CI runs; run before every push
+make run         # launch the menu bar app against the running cmux
 make catalog     # open the component catalog (the project's Storybook)
 make help        # every task
 ```
@@ -89,6 +140,8 @@ Works with full Xcode or just the Command Line Tools (`xcode-select --install`);
 | Path | What |
 |---|---|
 | `Sources/RadarCore` | Pure domain logic: session model, reducer, actions. No UI, no I/O. |
+| `Sources/RadarCmux` | The cmux adapter: decodes frames and Feed items, builds socket calls, and the thin Unix-socket client. |
+| `Sources/RadarApp` | The menu bar app: binds the store to the Classic popover (`make run`). |
 | `Sources/RadarUI` | Presentational SwiftUI components. Display-ready inputs only. |
 | `Sources/RadarCatalog` | Component catalog app: every component, every state, live controls. |
 | `Sources/RadarSnapshot` | Snapshot testing without XCTest ([ADR 0002](docs/adr/0002-in-repo-snapshots-and-catalog.md)). |
@@ -145,8 +198,9 @@ No servers; the app is fully local. The only ongoing cost is the Apple Developer
 ## Roadmap
 
 - [x] `RadarCore`: session model, reducer, action rules, suggested replies
-- [ ] `RadarCore`: cmux client, state-file reader, session store
-- [ ] Classic skin + menu bar app
+- [x] cmux adapter: event and Feed decoding, socket client, session store
+- [x] Classic skin + menu bar app (first cut, `make run`)
+- [ ] cmux state-file reader (tab titles, last messages, suggested replies)
 - [ ] Inbox panel (`⌥Space`)
 - [ ] Radar skin
 - [ ] cmux sidebar extension

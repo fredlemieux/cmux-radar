@@ -1,6 +1,6 @@
 # cmux-radar v1 spec
 
-Status: draft for review. Nothing here is implemented yet.
+Status: draft. `RadarCore`, the cmux adapter (`RadarCmux`) and a first menu bar app (`RadarApp`) are implemented; the README lists what works today.
 
 ## 1. Goal
 
@@ -183,7 +183,7 @@ RadarUI (SwiftPM library)
 Skins (SwiftPM library)
   ClassicSkin, RadarSkin
 
-RadarApp (Xcode app target, MenuBarExtra, LSUIElement)
+RadarApp (SwiftPM executable, MenuBarExtra, accessory activation policy; an app bundle comes later)
 ```
 
 `workstream.jsonl` grows large (74 MB on the dev machine), so `CmuxStateReader` must tail from a stored byte offset, never read it in full.

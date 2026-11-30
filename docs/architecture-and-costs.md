@@ -9,7 +9,7 @@ Prices verified on 2026-11-19 from the vendors' own pages (linked). Amounts are 
 │  cmux (socket, events, Feed, ~/.cmuxterm)                       │
 │      ▲  │                                                       │
 │      │  ▼                                                       │
-│  cmux-radar.app  ── RadarCore · RadarUI · skins                 │
+│  cmux-radar app  ── RadarCore · RadarCmux · RadarUI · RadarApp  │
 │      │                                                          │
 │      └── `claude -p` (opt-in summaries, user's own plan)        │
 └─────────────────────────────────────────────────────────────────┘
