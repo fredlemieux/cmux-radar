@@ -8,13 +8,19 @@ internal import SwiftUI
 @main
 struct RadarApp: App {
     @NSApplicationDelegateAdaptor(RadarAppDelegate.self) private var delegate
-    @State private var store = RadarStore(client: CmuxClient(socketPath: discoverSocketPath()), home: NSHomeDirectory())
+    @State private var store: RadarStore
+
+    /// Connects at launch, not when the popover first opens (its content only exists while open).
+    init() {
+        let store = RadarStore(client: CmuxClient(socketPath: discoverSocketPath()), home: NSHomeDirectory())
+        store.start()
+        _store = State(initialValue: store)
+    }
 
     var body: some Scene {
         MenuBarExtra {
             PopoverContent(store: store)
                 .radarTheme(.classic)
-                .task { store.start() }
         } label: {
             MenuBarLabel(summary: StatusSummary(store.cards), connection: store.connection)
         }
