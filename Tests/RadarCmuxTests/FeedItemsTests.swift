@@ -29,7 +29,7 @@ private func item(_ kind: String, requestID: String? = permissionRequestID, extr
 }
 
 private func decision(_ item: [String: Any?]) -> PendingDecision? {
-    decodeFeedList(feedList([item])).first?.decision
+    decodeFeedList(feedList([item]))?.first?.decision
 }
 
 enum FeedItemsTests {
@@ -58,12 +58,12 @@ enum FeedItemsTests {
         }
 
         @Test func `belongs to its workstream`() {
-            let decoded = decodeFeedList(feedList([item("permissionRequest")])).first
+            let decoded = decodeFeedList(feedList([item("permissionRequest")]))?.first
             #expect(decoded?.sessionID == SessionID(sessionID))
         }
 
         @Test func `keeps its working directory`() {
-            #expect(decodeFeedList(feedList([item("permissionRequest")])).first?.cwd == cwd)
+            #expect(decodeFeedList(feedList([item("permissionRequest")]))?.first?.cwd == cwd)
         }
     }
 
@@ -145,35 +145,62 @@ enum FeedItemsTests {
 
     struct Skipped {
         @Test func `telemetry items are skipped`() {
-            #expect(decodeFeedList(feedList([item("toolUse", requestID: nil), item("stop", requestID: nil)])).isEmpty)
+            #expect(decodeFeedList(feedList([item("toolUse", requestID: nil), item("stop", requestID: nil)])) == [])
         }
 
         @Test func `a decision kind without a request id is skipped`() {
-            #expect(decodeFeedList(feedList([item("permissionRequest", requestID: nil)])).isEmpty)
+            #expect(decodeFeedList(feedList([item("permissionRequest", requestID: nil)])) == [])
         }
 
         @Test func `an unknown kind with a request id is skipped`() {
-            #expect(decodeFeedList(feedList([item("toolResult")])).isEmpty)
+            #expect(decodeFeedList(feedList([item("toolResult")])) == [])
         }
 
         @Test func `an item without a workstream is skipped`() {
-            #expect(decodeFeedList(feedList([item("permissionRequest", extra: ["workstream_id": nil])])).isEmpty)
-        }
-
-        @Test func `a response that isn't a list is empty`() {
-            #expect(decodeFeedList(Data("{}".utf8)).isEmpty)
+            #expect(decodeFeedList(feedList([item("permissionRequest", extra: ["workstream_id": nil])])) == [])
         }
 
         @Test func `only decision items are kept`() {
             let list = feedList([item("stop", requestID: nil), item("permissionRequest"), item("toolUse", requestID: nil)])
-            #expect(decodeFeedList(list).count == 1)
+            #expect(decodeFeedList(list)?.count == 1)
+        }
+    }
+
+    /// An unreadable response must not look like an empty Feed: `decisionsListed([])` closes every
+    /// open decision.
+    struct Unreadable {
+        @Test func `an empty Feed has no decisions`() {
+            #expect(decodeFeedList(feedList([])) == [])
+        }
+
+        @Test func `a response without items is unreadable`() {
+            #expect(decodeFeedList(Data("{}".utf8)) == nil)
+        }
+
+        @Test func `the whole call response is unreadable`() {
+            let response = json(["ok": true, "result": ["items": [Any?]()] as [String: Any?]])
+            #expect(decodeFeedList(Data(response.utf8)) == nil)
+        }
+
+        @Test func `text that isn't JSON is unreadable`() {
+            #expect(decodeFeedList(Data("not json".utf8)) == nil)
+        }
+
+        @Test func `an item that doesn't decode is skipped and the rest kept`() {
+            let broken = item("permissionRequest", requestID: "claude-broken", extra: ["kind": 7])
+            #expect(decodeFeedList(feedList([broken, item("permissionRequest")]))?.map(\.decision.requestID) == [permissionRequestID])
+        }
+
+        @Test func `an item that isn't an object is skipped and the rest kept`() {
+            let list = Data(#"{"items":["oops",\#(json(item("permissionRequest")))]}"#.utf8)
+            #expect(decodeFeedList(list)?.count == 1)
         }
     }
 
     struct DecisionsListed {
         @Test func `lists every request id Feed holds`() {
             let other = "\(sessionID)-PermissionRequest-AskUserQuestion-1764000000001"
-            let decisions = decodeFeedList(feedList([item("permissionRequest"), item("question", requestID: other)]))
+            let decisions = decodeFeedList(feedList([item("permissionRequest"), item("question", requestID: other)])) ?? []
             #expect(decisionsListed(decisions, stamp: fixtureStamp) == .decisionsListed(
                 requestIDs: [permissionRequestID, other],
                 stamp: fixtureStamp,

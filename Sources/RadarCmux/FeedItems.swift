@@ -14,13 +14,20 @@ public struct FeedDecision: Equatable, Sendable {
     }
 }
 
-/// Decodes a `feed.list` response into the decisions it holds. Telemetry items (prompts, tool
-/// use, stops) and items without a request id are skipped; unreadable JSON gives an empty list.
-public func decodeFeedList(_ data: Data) -> [FeedDecision] {
-    let list = try? JSONDecoder().decode(WireFeedList.self, from: data)
+/// Decodes the `result` object of a `feed.list` call, `{"items": [...]}` (not the whole
+/// `{"ok": …, "result": …}` response), into the decisions it holds.
+///
+/// Telemetry items (prompts, tool use, stops) and items without a request id are skipped, as is
+/// any item that doesn't decode. A response that isn't such an object
+/// is `nil`, never an empty list: an empty list says Feed holds nothing, which closes every open
+/// decision (`decisionsListed`).
+public func decodeFeedList(_ data: Data) -> [FeedDecision]? {
+    guard let list = try? JSONDecoder().decode(WireFeedList.self, from: data) else {
+        return nil
+    }
     var decisions: [FeedDecision] = []
-    for item in list?.items ?? [] {
-        if let decision = feedDecision(item) {
+    for entry in list.items {
+        if let item = entry.value, let decision = feedDecision(item) {
             decisions.append(decision)
         }
     }
@@ -28,7 +35,7 @@ public func decodeFeedList(_ data: Data) -> [FeedDecision] {
 }
 
 /// The bootstrap event for a `feed.list { pending_only: true }` read: the request ids Feed still
-/// holds. The reducer closes any other open decision.
+/// holds. The reducer closes any other open decision, so pass only a list that decoded.
 public func decisionsListed(_ decisions: [FeedDecision], stamp: Stamp) -> RadarEvent {
     var requestIDs = Set<String>()
     for item in decisions {

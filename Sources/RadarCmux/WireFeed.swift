@@ -1,8 +1,17 @@
 internal import Foundation
 
-/// A `feed.list` response.
+/// A `feed.list` result. One item that doesn't decode is skipped, not the whole list.
 struct WireFeedList: Decodable {
-    let items: [WireFeedItem]
+    let items: [Lossy<WireFeedItem>]
+}
+
+/// An array element that decodes to `nil` instead of failing the array.
+struct Lossy<Wrapped: Decodable>: Decodable {
+    let value: Wrapped?
+
+    init(from decoder: any Decoder) throws {
+        value = try? Wrapped(from: decoder)
+    }
 }
 
 /// One Feed item. Only the fields Radar reads; all optional so new kinds still decode.
