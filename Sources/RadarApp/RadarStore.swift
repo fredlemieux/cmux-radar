@@ -12,7 +12,10 @@ internal import RadarUI
 @Observable
 final class RadarStore {
     private(set) var state = RadarState()
-    private(set) var connection = CmuxConnection.connecting
+    private(set) var connection = CmuxConnection.connecting {
+        didSet { logConnection() }
+    }
+
     private(set) var now = Date()
     /// The last thing that went wrong with an answer, shown under the popover until the next one.
     private(set) var notice: String?
@@ -21,6 +24,7 @@ final class RadarStore {
     @ObservationIgnored private let client: CmuxClient
     @ObservationIgnored private let home: String
     @ObservationIgnored private var hasBootstrapped = false
+    @ObservationIgnored private var oldConnection: CmuxConnection?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let log = Logger(subsystem: "cmux-radar", category: "store")
 
@@ -59,6 +63,15 @@ final class RadarStore {
             deny: { [weak self] id in self?.perform(.deny, on: id) },
             jump: { [weak self] id in self?.perform(.jump, on: id) },
         )
+    }
+
+    /// One log line per change, so `log stream --predicate 'subsystem == "cmux-radar"'` shows
+    /// whether Radar got in (README, Troubleshooting).
+    private func logConnection() {
+        if connection != oldConnection {
+            log.notice("connection: \(String(describing: self.connection), privacy: .public)")
+            oldConnection = connection
+        }
     }
 
     private func tick() {
