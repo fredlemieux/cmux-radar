@@ -43,7 +43,7 @@ func eventSignal(_ frame: WireFrame, stamp: Stamp) -> CmuxSignal {
     if name == "feed.item.resolved" {
         return resolved(frame.payload?.requestID, stamp: stamp)
     }
-    if name == "feed.item.completed", frame.payload?.hookEventName == "PermissionRequest" {
+    if name == "feed.item.completed", isDecisionHook(frame.payload?.hookEventName) {
         return resolved(frame.payload?.hookRequestID, stamp: stamp)
     }
     if name.hasPrefix("agent.hook."), let context = sessionContext(frame) {
@@ -73,10 +73,8 @@ func sessionContext(_ frame: WireFrame) -> SessionContext? {
     return nil
 }
 
-/// cmux sends each hook twice, `received` then `completed`; Radar takes one phase per hook.
-///
-/// The `PermissionRequest` mapping (here and the `feed.item.completed` one above) is inferred from
-/// the request id format; confirm with a live capture (docs/SPEC.md open question 6).
+/// cmux publishes each hook twice, `received` then `completed`; Radar takes one phase per hook.
+/// A decision hook's `completed` is read from its `feed.item.completed` copy instead (above).
 func hookSignal(_ payload: WirePayload?, context: SessionContext, stamp: Stamp) -> CmuxSignal {
     let hook = payload?.hookEventName ?? ""
     let phase = payload?.phase ?? ""
@@ -89,22 +87,33 @@ func hookSignal(_ payload: WirePayload?, context: SessionContext, stamp: Stamp) 
     return .ignored
 }
 
+/// The hooks cmux holds open until the user decides in Feed (`FeedCoordinator.isBlockingDecisionEvent`).
+/// cmux's CLI renames Claude's `PermissionRequest` for the AskUserQuestion and ExitPlanMode tools to
+/// the tool's name (`FeedEventClassifier.dedicatedApprovalEvent`), so questions and plans arrive
+/// under those names.
+let decisionHooks: Set<String> = ["PermissionRequest", "AskUserQuestion", "ExitPlanMode"]
+
+func isDecisionHook(_ hook: String?) -> Bool {
+    decisionHooks.contains(hook ?? "")
+}
+
 func receivedHook(_ hook: String, payload: WirePayload?, context: SessionContext, stamp: Stamp) -> CmuxSignal {
+    if isDecisionHook(hook) {
+        return decisionRequested(payload, context: context, stamp: stamp)
+    }
     switch hook {
     case "UserPromptSubmit":
-        .event(.promptSubmitted(context, stamp: stamp))
+        return .event(.promptSubmitted(context, stamp: stamp))
     case "PreToolUse":
-        .event(.toolStarted(context, stamp: stamp))
+        return .event(.toolStarted(context, stamp: stamp))
     case "SessionEnd":
-        .event(.sessionEnded(context.id, stamp: stamp))
-    case "PermissionRequest":
-        permissionRequested(payload, context: context, stamp: stamp)
+        return .event(.sessionEnded(context.id, stamp: stamp))
     default:
-        .ignored
+        return .ignored
     }
 }
 
-func permissionRequested(_ payload: WirePayload?, context: SessionContext, stamp: Stamp) -> CmuxSignal {
+func decisionRequested(_ payload: WirePayload?, context: SessionContext, stamp: Stamp) -> CmuxSignal {
     if let requestID = payload?.hookRequestID {
         return .decisionPending(context, requestID: requestID, tool: payload?.toolName ?? "", stamp: stamp)
     }

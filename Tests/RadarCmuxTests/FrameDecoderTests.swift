@@ -51,15 +51,29 @@ enum FrameDecoderTests {
         }
     }
 
-    struct PermissionRequest {
-        @Test func `received asks for the Feed item`() {
-            let frame = hookFrame("PermissionRequest", phase: "received", tool: "Bash", requestID: permissionRequestID)
-            #expect(decodeFrame(frame) == .decisionPending(
-                fixtureContext,
-                requestID: permissionRequestID,
-                tool: "Bash",
-                stamp: fixtureStamp,
-            ))
+    /// PermissionRequest, AskUserQuestion and ExitPlanMode: the hooks Feed holds for a decision.
+    struct DecisionHooks {
+        @Test(arguments: DecisionHook.allCases)
+        func `received asks for the Feed item`(hook: DecisionHook) {
+            let expected = CmuxSignal.decisionPending(fixtureContext, requestID: hook.requestID, tool: hook.tool, stamp: fixtureStamp)
+            #expect(decodeFrame(hook.frame("agent.hook.\(hook.rawValue)", phase: "received")) == expected)
+        }
+
+        @Test(arguments: DecisionHook.allCases)
+        func `completed on the Feed with a decision resolves the request`(hook: DecisionHook) {
+            let frame = hook.frame("feed.item.completed", phase: "completed", result: resolvedResult(hook))
+            #expect(decodeFrame(frame) == .event(.decisionResolved(requestID: hook.requestID, stamp: fixtureStamp)))
+        }
+
+        @Test(arguments: DecisionHook.allCases)
+        func `completed on the agent hook is ignored`(hook: DecisionHook) {
+            let frame = hook.frame("agent.hook.\(hook.rawValue)", phase: "completed", result: resolvedResult(hook))
+            #expect(decodeFrame(frame) == .ignored)
+        }
+
+        @Test(arguments: DecisionHook.allCases)
+        func `received on the Feed duplicates the hook and is ignored`(hook: DecisionHook) {
+            #expect(decodeFrame(hook.frame("feed.item.received", phase: "received")) == .ignored)
         }
 
         @Test func `received without a tool name has an empty tool`() {
@@ -74,19 +88,9 @@ enum FrameDecoderTests {
         }
 
         @Test func `completed on the Feed without a request id is ignored`() {
-            var payload = hookPayload("PermissionRequest", phase: "completed", tool: "Bash")
+            var payload = hookPayload("PermissionRequest", phase: "completed", tool: "Bash", result: resolvedResult(.permission))
             payload["_opencode_request_id"] = nil as String?
             #expect(decodeFrame(eventFrame("feed.item.completed", payload: payload)) == .ignored)
-        }
-
-        @Test func `completed on the Feed resolves the request`() {
-            let payload = hookPayload("PermissionRequest", phase: "completed", tool: "Bash", requestID: permissionRequestID)
-            let expected = CmuxSignal.event(.decisionResolved(requestID: permissionRequestID, stamp: fixtureStamp))
-            #expect(decodeFrame(eventFrame("feed.item.completed", payload: payload)) == expected)
-        }
-
-        @Test func `completed on the agent hook is ignored`() {
-            #expect(decodeFrame(hookFrame("PermissionRequest", phase: "completed", requestID: permissionRequestID)) == .ignored)
         }
     }
 

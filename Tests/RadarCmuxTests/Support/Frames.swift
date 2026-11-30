@@ -181,3 +181,51 @@ let heartbeatFrame = json([
 let fixtureStamp = Stamp(seq: 42, time: occurred)
 
 let fixtureContext = SessionContext(id: SessionID(sessionID), cwd: cwd, workspaceID: workspaceID, surfaceID: surfaceID)
+
+/// The hooks cmux holds open for a Feed decision (`FeedCoordinator.isBlockingDecisionEvent`), by
+/// their wire name. cmux's CLI renames Claude's PermissionRequest for the AskUserQuestion and
+/// ExitPlanMode tools to the tool's name (`FeedEventClassifier.dedicatedApprovalEvent`); the
+/// request id keeps Claude's own hook name.
+enum DecisionHook: String, CaseIterable, Sendable {
+    case permission = "PermissionRequest"
+    case question = "AskUserQuestion"
+    case plan = "ExitPlanMode"
+
+    var tool: String {
+        switch self {
+        case .permission: "Bash"
+        case .question: "AskUserQuestion"
+        case .plan: "ExitPlanMode"
+        }
+    }
+
+    var requestID: String {
+        RadarCmuxTests.requestID(raw: "PermissionRequest", tool: tool)
+    }
+
+    /// What the user chose, as `FeedSocketEncoding.decisionDict` writes it.
+    func decision() -> [String: Any?] {
+        switch self {
+        case .permission: ["kind": "permission", "mode": "once"]
+        case .question: ["kind": "question", "selections": ["Feature flag"]]
+        case .plan: ["kind": "exit_plan", "mode": "manual"]
+        }
+    }
+
+    /// A phase of this hook as the frame `name` publishes it (`agent.hook.<hook>` or `feed.item.<phase>`).
+    func frame(_ name: String, phase: String, result: [String: Any?]? = nil) -> String {
+        eventFrame(name, payload: hookPayload(rawValue, phase: phase, tool: tool, requestID: requestID, result: result))
+    }
+}
+
+let feedItemID = "DDDDDDDD-0000-0000-0000-000000000004"
+
+/// `completed`'s result once the user decided (`FeedSocketEncoding.payload(for: .resolved)`).
+func resolvedResult(_ hook: DecisionHook) -> [String: Any?] {
+    ["status": "resolved", "item_id": feedItemID, "decision": hook.decision()]
+}
+
+/// `completed`'s result when Feed stopped waiting after 120 s (`.timedOut`).
+func timedOutResult() -> [String: Any?] {
+    ["status": "timed_out", "item_id": feedItemID]
+}
