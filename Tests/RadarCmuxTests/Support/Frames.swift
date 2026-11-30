@@ -3,16 +3,34 @@ import Foundation
 import RadarCore
 import Testing
 
-/// Hand-written frames shaped like cmux 0.64.22's `cmux events` output. Ids and paths are made up.
-let sessionID = "claude-11111111-2222-3333-4444-555555555555"
+// Frames built to the shapes cmux 0.64.22's source writes; ids, paths and times are made up.
+//
+// - Envelope: `CmuxEventBus.publish` (Sources/CmuxEventBus.swift).
+// - Ack and heartbeat: `CmuxEventBus.subscribe` / `heartbeat`.
+// - Agent hook payload: `CmuxEventBus.workstreamPayload` and `publishWorkstreamEvent`
+//   (Sources/CmuxEventPublishing.swift). Every hook is published twice per phase, as
+//   `agent.hook.<HookEventName>` and `feed.item.<phase>`, with the same payload.
+// - Request ids: the Claude hook fallback `<source>-<session>-<raw event>-<tool>-<ms>`
+//   (CLI/cmux.swift, the Feed hook handler).
+
+let bootID = "0F221057-0000-0000-0000-00000000B007"
+let claudeSessionUUID = "11111111-2222-3333-4444-555555555555"
+let sessionID = "claude-\(claudeSessionUUID)"
 let workspaceID = "AAAAAAAA-0000-0000-0000-000000000001"
 let surfaceID = "BBBBBBBB-0000-0000-0000-000000000002"
 let frameSurfaceID = "CCCCCCCC-0000-0000-0000-000000000003"
+let frameWorkspaceID = "EEEEEEEE-0000-0000-0000-000000000005"
 let cwd = "/Users/dev/code/api"
-let permissionRequestID = "\(sessionID)-PermissionRequest-Bash-1764000000000"
+let permissionRequestID = requestID(raw: "PermissionRequest", tool: "Bash")
 
 /// 2026-11-24T10:00:00.250Z, the time every fixture frame occurred at.
 let occurred = Date(timeIntervalSince1970: 1_795_514_400.25)
+
+/// The request id the cmux CLI gives a Claude hook that brings none of its own. `raw` is Claude's
+/// own hook name, before cmux renames AskUserQuestion and ExitPlanMode permission requests.
+func requestID(raw: String, tool: String, millis: Int = 1_795_514_400_000) -> String {
+    "claude-\(claudeSessionUUID)-\(raw)-\(tool)-\(millis)"
+}
 
 /// A JSON value written as a Swift literal; `nil` becomes JSON `null`. A literal
 /// `JSONSerialization` can't encode fails the test, so a broken fixture can't pass as "ignored".
@@ -47,60 +65,118 @@ private func cleanedValue(_ value: Any?) -> Any {
     return value ?? NSNull()
 }
 
+/// `Feed`'s acknowledgement of a telemetry hook, the `result` of its `completed` phase.
+func acknowledged() -> [String: Any?] {
+    ["status": "acknowledged"]
+}
+
+/// An agent hook payload. Claude's text fields are redacted to their lengths.
 func hookPayload(
     _ hook: String,
     phase: String,
     surface: String? = surfaceID,
     tool: String? = nil,
     requestID: String? = nil,
+    result: [String: Any?]? = nil,
 ) -> [String: Any?] {
-    [
+    var payload: [String: Any?] = [
         "session_id": sessionID,
-        "cwd": cwd,
+        "hook_event_name": hook,
+        "_source": "claude",
         "workspace_id": workspaceID,
         "surface_id": surface,
-        "phase": phase,
-        "hook_event_name": hook,
+        "cwd": cwd,
         "tool_name": tool,
-        "_opencode_request_id": requestID ?? "\(sessionID)-\(hook)-1764000000000",
-        "redacted_fields": ["context"],
-        "_source": "claude",
+        "is_error": nil,
+        "_opencode_request_id": requestID ?? "claude-\(claudeSessionUUID)-\(hook)-\(tool ?? "")-1795514400000",
+        "_ppid": 4242,
+        "_received_at": "2026-11-24T10:00:00.240Z",
+        "tool_input": nil,
+        "tool_input_length": 27,
+        "context": nil,
+        "context_length": 512,
+        "redacted_fields": ["tool_input", "context"],
+        "phase": phase,
     ]
+    if let result {
+        payload["result"] = result
+    }
+    return payload
 }
 
+/// An event frame. A workstream event puts the same workspace and surface on the frame and the
+/// payload; tests that need them to differ pass `workspace` and `surface` explicitly.
 func eventFrame(
     _ name: String,
     seq: UInt64 = 42,
     occurredAt: String = "2026-11-24T10:00:00.250Z",
-    surface: String? = frameSurfaceID,
+    source: String = "claude",
+    workspace: String? = workspaceID,
+    surface: String? = surfaceID,
     payload: [String: Any?],
 ) -> String {
     json([
         "type": "event",
-        "protocol": "cmux.events",
+        "protocol": "cmux-events",
         "version": 1,
+        "boot_id": bootID,
         "seq": seq,
+        "id": "\(bootID)-\(seq)",
         "name": name,
         "category": name.split(separator: ".").first.map(String.init),
+        "source": source,
         "occurred_at": occurredAt,
-        "workspace_id": workspaceID,
+        "workspace_id": workspace,
         "surface_id": surface,
         "pane_id": nil,
+        "window_id": nil,
         "payload": payload,
     ])
 }
 
+/// The `agent.hook.<hook>` frame of a hook phase. Telemetry hooks complete with an acknowledgement.
 func hookFrame(_ hook: String, phase: String, surface: String? = surfaceID, tool: String? = nil, requestID: String? = nil) -> String {
-    eventFrame("agent.hook.\(hook)", payload: hookPayload(hook, phase: phase, surface: surface, tool: tool, requestID: requestID))
+    let result = phase == "completed" ? acknowledged() : nil
+    let payload = hookPayload(hook, phase: phase, surface: surface, tool: tool, requestID: requestID, result: result)
+    return eventFrame("agent.hook.\(hook)", surface: surface, payload: payload)
 }
 
-func ackFrame(gap: Bool, nextSeq: UInt64?) -> String {
-    json([
+/// The subscription ack (`CmuxEventBus.subscribe`).
+func ackFrame(gap: Bool, nextSeq: UInt64?, boot: String = bootID) -> String {
+    var resume: [String: Any?] = [
+        "after_seq": 10,
+        "requested_after_seq": 10,
+        "oldest_seq": 5,
+        "latest_seq": 99,
+        "next_seq": nextSeq,
+        "gap": gap,
+    ]
+    if gap {
+        resume["gap_reason"] = "requested sequence is older than the retained in-memory event log"
+    }
+    return json([
         "type": "ack",
-        "subscription_id": "sub-1",
-        "resume": ["after_seq": 10, "gap": gap, "latest_seq": 99, "next_seq": nextSeq, "oldest_seq": 5] as [String: Any?],
+        "protocol": "cmux-events",
+        "version": 1,
+        "boot_id": boot,
+        "subscription_id": "DDDDDDDD-0000-0000-0000-0000000000A1",
+        "heartbeat_interval_seconds": 15,
+        "replay_count": 0,
+        "resume": resume,
+        "filters": ["names": [String](), "categories": ["agent", "feed"]] as [String: Any?],
     ])
 }
+
+/// A heartbeat (`CmuxEventBus.heartbeat`).
+let heartbeatFrame = json([
+    "type": "heartbeat",
+    "protocol": "cmux-events",
+    "version": 1,
+    "boot_id": bootID,
+    "subscription_id": "DDDDDDDD-0000-0000-0000-0000000000A1",
+    "latest_seq": 99,
+    "occurred_at": "2026-11-24T10:00:15.000Z",
+])
 
 let fixtureStamp = Stamp(seq: 42, time: occurred)
 

@@ -6,14 +6,35 @@ import RadarCore
 import Testing
 
 enum FrameEnvelopeTests {
+    /// A workstream event puts the same workspace and surface on the frame and the payload, so these
+    /// differ only in hand-made frames: they pin the decoder's precedence, not a cmux shape.
     struct SessionContextFields {
+        private func preToolUse(frameWorkspace: String?, frameSurface: String?, payload: [String: Any?]) -> CmuxSignal {
+            decodeFrame(eventFrame("agent.hook.PreToolUse", workspace: frameWorkspace, surface: frameSurface, payload: payload))
+        }
+
         @Test func `the payload surface wins over the frame surface`() {
-            #expect(decodeFrame(hookFrame("PreToolUse", phase: "received")) == .event(.toolStarted(fixtureContext, stamp: fixtureStamp)))
+            let signal = preToolUse(
+                frameWorkspace: workspaceID,
+                frameSurface: frameSurfaceID,
+                payload: hookPayload("PreToolUse", phase: "received"),
+            )
+            #expect(signal == .event(.toolStarted(fixtureContext, stamp: fixtureStamp)))
+        }
+
+        @Test func `the payload workspace wins over the frame workspace`() {
+            let signal = preToolUse(
+                frameWorkspace: frameWorkspaceID,
+                frameSurface: surfaceID,
+                payload: hookPayload("PreToolUse", phase: "received"),
+            )
+            #expect(signal == .event(.toolStarted(fixtureContext, stamp: fixtureStamp)))
         }
 
         @Test func `the frame surface fills a null payload surface`() {
+            let payload = hookPayload("PreToolUse", phase: "received", surface: nil)
             let expected = SessionContext(id: SessionID(sessionID), cwd: cwd, workspaceID: workspaceID, surfaceID: frameSurfaceID)
-            #expect(decodeFrame(hookFrame("PreToolUse", phase: "received", surface: nil)) == .event(.toolStarted(
+            #expect(preToolUse(frameWorkspace: workspaceID, frameSurface: frameSurfaceID, payload: payload) == .event(.toolStarted(
                 expected,
                 stamp: fixtureStamp,
             )))
@@ -22,8 +43,17 @@ enum FrameEnvelopeTests {
         @Test func `the frame workspace fills a missing payload workspace`() {
             var payload = hookPayload("PreToolUse", phase: "received")
             payload["workspace_id"] = nil as String?
-            #expect(decodeFrame(eventFrame("agent.hook.PreToolUse", payload: payload)) == .event(.toolStarted(
-                fixtureContext,
+            let expected = SessionContext(id: SessionID(sessionID), cwd: cwd, workspaceID: frameWorkspaceID, surfaceID: surfaceID)
+            #expect(preToolUse(frameWorkspace: frameWorkspaceID, frameSurface: surfaceID, payload: payload) == .event(.toolStarted(
+                expected,
+                stamp: fixtureStamp,
+            )))
+        }
+
+        @Test func `a null surface on both stays unknown`() {
+            let expected = SessionContext(id: SessionID(sessionID), cwd: cwd, workspaceID: workspaceID, surfaceID: nil)
+            #expect(decodeFrame(hookFrame("PreToolUse", phase: "received", surface: nil)) == .event(.toolStarted(
+                expected,
                 stamp: fixtureStamp,
             )))
         }
@@ -84,7 +114,7 @@ enum FrameEnvelopeTests {
 
     struct Malformed {
         @Test func `a heartbeat is ignored`() {
-            #expect(decodeFrame(json(["type": "heartbeat", "seq": 3])) == .ignored)
+            #expect(decodeFrame(heartbeatFrame) == .ignored)
         }
 
         @Test func `a frame without a type is ignored`() {

@@ -9,16 +9,20 @@ private func feedList(_ items: [[String: Any?]]) -> Data {
     Data(json(["items": items]).utf8)
 }
 
+/// One `feed.list` item, shaped like cmux 0.64.22's `FeedSocketEncoding.itemDict`
+/// (Sources/Feed/FeedCoordinator.swift). Kind-specific keys come in `extra`.
 private func item(_ kind: String, requestID: String? = permissionRequestID, extra: [String: Any?] = [:]) -> [String: Any?] {
     var item: [String: Any?] = [
         "id": "DDDDDDDD-0000-0000-0000-000000000004",
-        "kind": kind,
-        "status": "pending",
         "workstream_id": sessionID,
-        "cwd": cwd,
-        "created_at": "2026-11-24T10:00:00Z",
-        "request_id": requestID,
         "source": "claude",
+        "kind": kind,
+        "created_at": "2026-11-24T10:00:00Z",
+        "updated_at": "2026-11-24T10:00:00Z",
+        "cwd": cwd,
+        "title": "Bash",
+        "status": "pending",
+        "request_id": requestID,
     ]
     item.merge(extra) { _, new in new }
     return item
