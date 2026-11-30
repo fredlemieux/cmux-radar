@@ -119,6 +119,8 @@ enum FeedItemsTests {
             #expect(decision(questionItem())?.requestID == requestID)
         }
 
+        /// cmux 0.64.22 sends `questions` alongside `question_prompt`; this pins the decoder's
+        /// fallback for an item without it, not a 0.64.22 shape.
         @Test func `falls back to the single prompt`() {
             let legacy = item("question", extra: [
                 "question_prompt": "How should it ship?",
@@ -129,6 +131,7 @@ enum FeedItemsTests {
             #expect(questions(legacy) == [Question(prompt: "How should it ship?", options: options, multiSelect: true)])
         }
 
+        /// Not a 0.64.22 shape (it always sends a label): the decoder's tolerance for one.
         @Test func `an option without a label is labelled by its id`() {
             let request = item("question", extra: ["questions": [["id": "q0", "prompt": "Ship?", "options": [["id": "opt0"]]]]])
             #expect(questions(request).first?.options == [QuestionOption(id: "opt0", label: "opt0")])
