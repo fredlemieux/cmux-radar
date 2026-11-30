@@ -17,6 +17,8 @@ struct Lossy<Wrapped: Decodable>: Decodable {
 /// One Feed item. Only the fields Radar reads; all optional so new kinds still decode.
 struct WireFeedItem: Decodable {
     let kind: String?
+    /// `pending`, `resolved`, `expired` or `telemetry`.
+    let status: String?
     let workstreamID: String?
     let cwd: String?
     let requestID: String?
@@ -29,7 +31,7 @@ struct WireFeedItem: Decodable {
     let questions: [WireQuestion]?
 
     enum CodingKeys: String, CodingKey {
-        case kind, cwd, questions, plan
+        case kind, status, cwd, questions, plan
         case workstreamID = "workstream_id"
         case requestID = "request_id"
         case toolName = "tool_name"

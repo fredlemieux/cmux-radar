@@ -17,8 +17,8 @@ public struct FeedDecision: Equatable, Sendable {
 /// Decodes the `result` object of a `feed.list` call, `{"items": [...]}` (not the whole
 /// `{"ok": …, "result": …}` response), into the decisions it holds.
 ///
-/// Telemetry items (prompts, tool use, stops) and items without a request id are skipped, as is
-/// any item that doesn't decode. A response that isn't such an object
+/// Telemetry items (prompts, tool use, stops), items without a request id and decisions that are
+/// no longer pending are skipped, as is any item that doesn't decode. A response that isn't such an object
 /// is `nil`, never an empty list: an empty list says Feed holds nothing, which closes every open
 /// decision (`decisionsListed`).
 public func decodeFeedList(_ data: Data) -> [FeedDecision]? {
@@ -44,8 +44,13 @@ public func decisionsListed(_ decisions: [FeedDecision], stamp: Stamp) -> RadarE
     return .decisionsListed(requestIDs: requestIDs, stamp: stamp)
 }
 
+/// Only a pending item is still open: `feed.list` without `pending_only` also returns `resolved`
+/// and `expired` decisions, with their request ids.
 func feedDecision(_ item: WireFeedItem) -> FeedDecision? {
-    if let requestID = item.requestID, let sessionID = item.workstreamID, let decision = pendingDecision(item, requestID: requestID) {
+    if item.status == "pending", let requestID = item.requestID, let sessionID = item.workstreamID, let decision = pendingDecision(
+        item,
+        requestID: requestID,
+    ) {
         return FeedDecision(sessionID: SessionID(sessionID), cwd: item.cwd ?? "", decision: decision)
     }
     return nil

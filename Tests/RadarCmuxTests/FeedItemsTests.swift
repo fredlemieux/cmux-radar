@@ -160,6 +160,21 @@ enum FeedItemsTests {
             #expect(decodeFeedList(feedList([item("permissionRequest", extra: ["workstream_id": nil])])) == [])
         }
 
+        /// `feed.list` without `pending_only` also returns past decisions (`FeedSocketEncoding.itemDict`).
+        @Test func `a decision the user already made is skipped`() {
+            let decided = item("permissionRequest", extra: [
+                "status": "resolved",
+                "decision": DecisionHook.permission.decision(),
+                "resolved_at": "2026-11-24T10:00:05Z",
+            ])
+            #expect(decodeFeedList(feedList([decided])) == [])
+        }
+
+        @Test func `a decision Feed stopped waiting on is skipped`() {
+            let expired = item("permissionRequest", extra: ["status": "expired", "resolved_at": "2026-11-24T10:02:00Z"])
+            #expect(decodeFeedList(feedList([expired])) == [])
+        }
+
         @Test func `only decision items are kept`() {
             let list = feedList([item("stop", requestID: nil), item("permissionRequest"), item("toolUse", requestID: nil)])
             #expect(decodeFeedList(list)?.count == 1)
