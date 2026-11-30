@@ -66,6 +66,21 @@ enum FrameDecoderTests {
         }
 
         @Test(arguments: DecisionHook.allCases)
+        func `completed on the Feed after the timeout leaves the decision open`(hook: DecisionHook) {
+            let frame = hook.frame("feed.item.completed", phase: "completed", result: timedOutResult())
+            #expect(decodeFrame(frame) == .ignored)
+        }
+
+        @Test func `completed on the Feed with only an acknowledgement is ignored`() {
+            #expect(decodeFrame(DecisionHook.permission.frame("feed.item.completed", phase: "completed", result: acknowledged())) ==
+                .ignored)
+        }
+
+        @Test func `completed on the Feed without a result is ignored`() {
+            #expect(decodeFrame(DecisionHook.permission.frame("feed.item.completed", phase: "completed")) == .ignored)
+        }
+
+        @Test(arguments: DecisionHook.allCases)
         func `completed on the agent hook is ignored`(hook: DecisionHook) {
             let frame = hook.frame("agent.hook.\(hook.rawValue)", phase: "completed", result: resolvedResult(hook))
             #expect(decodeFrame(frame) == .ignored)

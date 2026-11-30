@@ -44,10 +44,21 @@ func eventSignal(_ frame: WireFrame, stamp: Stamp) -> CmuxSignal {
         return resolved(frame.payload?.requestID, stamp: stamp)
     }
     if name == "feed.item.completed", isDecisionHook(frame.payload?.hookEventName) {
-        return resolved(frame.payload?.hookRequestID, stamp: stamp)
+        return decisionCompleted(frame.payload, stamp: stamp)
     }
     if name.hasPrefix("agent.hook."), let context = sessionContext(frame) {
         return hookSignal(frame.payload, context: context, stamp: stamp)
+    }
+    return .ignored
+}
+
+/// Feed publishes a decision hook's `completed` when the user decided (`result.status` is
+/// `resolved`) or when it stopped waiting after 120 s (`timed_out`). After a timeout the agent is
+/// still blocked, on its own terminal prompt, so the decision stays open and Radar's ageing shows
+/// it as "answer in terminal" (docs/SPEC.md §3).
+func decisionCompleted(_ payload: WirePayload?, stamp: Stamp) -> CmuxSignal {
+    if payload?.result?.status == "resolved" {
+        return resolved(payload?.hookRequestID, stamp: stamp)
     }
     return .ignored
 }

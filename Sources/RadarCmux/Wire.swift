@@ -31,9 +31,11 @@ struct WirePayload: Decodable {
     let toolName: String?
     let hookRequestID: String?
     let requestID: String?
+    /// Feed's answer to the hook, on the `completed` phase.
+    let result: WireHookResult?
 
     enum CodingKeys: String, CodingKey {
-        case cwd, phase
+        case cwd, phase, result
         case sessionID = "session_id"
         case workspaceID = "workspace_id"
         case surfaceID = "surface_id"
@@ -42,6 +44,12 @@ struct WirePayload: Decodable {
         case hookRequestID = "_opencode_request_id"
         case requestID = "request_id"
     }
+}
+
+/// `FeedSocketEncoding.payload(for:)`: `acknowledged`, `resolved`, `timed_out`, `not_found` or
+/// `unavailable`.
+struct WireHookResult: Decodable {
+    let status: String?
 }
 
 /// The subscription ack's resume block.
