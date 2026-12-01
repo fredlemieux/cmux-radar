@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 1/1 mutants on 2026-12-01 (SocketPath.swift)
+// MUTATION-VERIFIED: killed 5/5 mutants on 2026-12-01 (SocketPath.swift)
 import Darwin
 @testable import RadarCmux
 import Testing
