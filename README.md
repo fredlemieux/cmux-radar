@@ -95,7 +95,7 @@ cmux applies the change straight away and Radar retries every few seconds, so th
 |---|---|
 | Live session list | Read from cmux's event stream. On launch Radar replays the events cmux still holds, so recently active sessions show up straight away. Statuses: working, waiting, idle; ended sessions are hidden. |
 | Permission requests | Allow (once), Always and Deny, sent through cmux Feed, with a countdown until Feed stops waiting. |
-| Questions | The question and its options as chips; picking one answers it. |
+| Questions | A single question shows its options as chips; picking one answers it. A decision with several questions is answered in the terminal (Jump). |
 | Plans | Allow or Always approves the plan (cmux's `manual` mode, so edits still ask); Deny rejects it. |
 | Replies | Typed into the session's terminal tab, only while the session is waiting and has a tab to type into. |
 | Jump | Focuses the session's tab in cmux. |
@@ -107,7 +107,7 @@ Not yet:
 
 - Session names come from the working directory, not the cmux tab title.
 - No "what happened" summary or suggested replies: the event stream redacts text, and the reader for cmux's local state files isn't built yet.
-- Answering a question by typing free text (pick an option, or jump to the tab).
+- Answering a question by typing free text, picking several options, or answering several questions from the card (jump to the tab instead).
 - Remembering the stream position between launches; each launch starts from what cmux still holds.
 - Password mode, the `⌥Space` inbox, the Radar skin, global hotkeys, an app bundle and launch at login.
 
