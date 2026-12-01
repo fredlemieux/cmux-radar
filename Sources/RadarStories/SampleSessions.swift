@@ -48,6 +48,18 @@ public nonisolated enum SampleSessions {
         permission: PermissionModel(command: "$ pnpm db:migrate --env staging", expiresIn: "1:48 left"),
     )
 
+    /// A permission that has only just appeared: its buttons are inert for a moment.
+    public static let permissionJustArrived = SessionCardModel(
+        id: "billing-migration",
+        name: "billing-migration",
+        location: "~/code/billing",
+        age: "now",
+        status: .permission,
+        summary: "Ready to backfill invoice totals on staging.",
+        permission: PermissionModel(command: "$ pnpm db:migrate --env staging", expiresIn: "1:55 left"),
+        armed: false,
+    )
+
     public static let permissionExpired = SessionCardModel(
         id: "infra",
         name: "infra",

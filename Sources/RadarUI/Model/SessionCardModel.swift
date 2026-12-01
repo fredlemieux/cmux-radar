@@ -11,6 +11,9 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
     public let permission: PermissionModel?
     public let progress: Double?
     public let canReply: Bool
+    /// False for a moment after a new decision appears: its buttons, chips and reply are shown
+    /// disabled, so a click aimed at the previous card can't land on the new one.
+    public let armed: Bool
 
     public init(
         id: String,
@@ -24,6 +27,7 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
         permission: PermissionModel? = nil,
         progress: Double? = nil,
         canReply: Bool = true,
+        armed: Bool = true,
     ) {
         self.id = id
         self.name = name
@@ -36,6 +40,7 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
         self.permission = permission
         self.progress = progress
         self.canReply = canReply
+        self.armed = armed
     }
 }
 
