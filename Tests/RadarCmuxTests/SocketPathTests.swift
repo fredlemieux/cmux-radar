@@ -18,25 +18,41 @@ enum SocketPathTests {
         }
     }
 
-    struct Resolving {
-        @Test func `prefers CMUX_SOCKET_PATH`() {
-            let path = resolveSocketPath(environment: ["CMUX_SOCKET_PATH": "/tmp/env.sock"], markerContents: ["/tmp/m.sock"], home: home)
-            #expect(path == "/tmp/env.sock")
+    struct Candidates {
+        @Test func `is only CMUX_SOCKET_PATH when it is set`() {
+            let paths = socketCandidates(
+                environment: ["CMUX_SOCKET_PATH": "/tmp/env.sock"],
+                markerContents: ["/tmp/m.sock"],
+                home: home,
+                userID: 501,
+            )
+            #expect(paths == ["/tmp/env.sock"])
         }
 
         @Test func `ignores a blank CMUX_SOCKET_PATH`() {
-            let path = resolveSocketPath(environment: ["CMUX_SOCKET_PATH": " "], markerContents: ["/tmp/m.sock"], home: home)
-            #expect(path == "/tmp/m.sock")
+            let paths = socketCandidates(environment: ["CMUX_SOCKET_PATH": " "], markerContents: [], home: home, userID: 501)
+            #expect(paths.first == "/home/tester/.local/state/cmux/cmux.sock")
         }
 
-        @Test func `takes the first marker that names a path`() {
-            let path = resolveSocketPath(environment: [:], markerContents: [nil, "\n", "/tmp/b.sock\n", "/tmp/c.sock"], home: home)
-            #expect(path == "/tmp/b.sock")
+        @Test func `tries the stable default, then each marker, then the user-scoped socket`() {
+            let paths = socketCandidates(
+                environment: [:],
+                markerContents: [nil, "\n", "/tmp/b.sock\n", "/tmp/c.sock"],
+                home: home,
+                userID: 501,
+            )
+            #expect(paths == [
+                "/home/tester/.local/state/cmux/cmux.sock",
+                "/tmp/b.sock",
+                "/tmp/c.sock",
+                "/home/tester/.local/state/cmux/cmux-501.sock",
+            ])
         }
 
-        @Test func `falls back to the default stable socket`() {
-            let path = resolveSocketPath(environment: [:], markerContents: [nil, nil], home: home)
-            #expect(path == "/home/tester/.local/state/cmux/cmux.sock")
+        @Test func `lists a path once`() {
+            let marker = "/home/tester/.local/state/cmux/cmux-501.sock"
+            let paths = socketCandidates(environment: [:], markerContents: [marker, marker], home: home, userID: 501)
+            #expect(paths == ["/home/tester/.local/state/cmux/cmux.sock", marker])
         }
     }
 }

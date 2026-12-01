@@ -12,7 +12,7 @@ struct RadarApp: App {
 
     /// Connects at launch, not when the popover first opens (its content only exists while open).
     init() {
-        let store = RadarStore(client: CmuxClient(socketPath: discoverSocketPath()), home: NSHomeDirectory())
+        let store = RadarStore(client: CmuxClient(socketPaths: discoverSocketPaths), home: NSHomeDirectory())
         store.start()
         _store = State(initialValue: store)
     }
@@ -35,14 +35,15 @@ final class RadarAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// The socket the running cmux recorded, found the way the cmux CLI finds it.
-func discoverSocketPath() -> String {
+/// The sockets to try, read afresh for every connection so a moved or restarted cmux is found
+/// without restarting Radar (`socketCandidates`).
+nonisolated func discoverSocketPaths() -> [String] {
     let home = NSHomeDirectory()
     var contents: [String?] = []
     for marker in socketMarkerPaths(home: home) {
         contents.append(try? String(contentsOfFile: marker, encoding: .utf8))
     }
-    return resolveSocketPath(environment: ProcessInfo.processInfo.environment, markerContents: contents, home: home)
+    return socketCandidates(environment: ProcessInfo.processInfo.environment, markerContents: contents, home: home, userID: getuid())
 }
 
 /// The menu bar item. Menu bar labels are drawn as a template image, so this is a glyph plus the

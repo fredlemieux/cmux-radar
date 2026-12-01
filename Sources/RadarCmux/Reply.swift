@@ -147,6 +147,52 @@ public func frameSeq(_ line: String) -> UInt64? {
     return frame.seq
 }
 
+struct WireAck: Decodable {
+    let type: String?
+    let bootID: String?
+    let resume: WireAckResume?
+
+    enum CodingKeys: String, CodingKey {
+        case type, resume
+        case bootID = "boot_id"
+    }
+}
+
+struct WireAckResume: Decodable {
+    let nextSeq: UInt64?
+
+    enum CodingKeys: String, CodingKey {
+        case nextSeq = "next_seq"
+    }
+}
+
+/// Where a subscription resumed, read from its ack.
+public struct AckResume: Equatable, Sendable {
+    public let bootID: String?
+    /// cmux restarted since the last ack: its stream numbers start again, so the position asked
+    /// for is from the old process and cmux replays nothing. Read the new stream from the start.
+    public let fromStart: Bool
+}
+
+/// The resume an ack line reports, or nil for any other line. A new boot id is a restart; so is
+/// a position past the stream's end (cmux's "newer than this process" gap) when there are no
+/// boot ids to compare.
+public func ackResume(_ line: String, lastBootID: String?, afterSeq: UInt64?) -> AckResume? {
+    guard let ack = decodeLine(WireAck.self, from: line), ack.type == "ack" else {
+        return nil
+    }
+    let after = afterSeq ?? 0
+    let pastEnd = after > 0 && after >= (ack.resume?.nextSeq ?? 0)
+    return AckResume(bootID: ack.bootID, fromStart: isNewBoot(ack.bootID, after: lastBootID) || pastEnd)
+}
+
+func isNewBoot(_ bootID: String?, after lastBootID: String?) -> Bool {
+    if let bootID, let lastBootID {
+        return bootID != lastBootID
+    }
+    return false
+}
+
 /// How long to wait before reconnecting: 1, 2, 4, then 8 seconds.
 public func reconnectDelay(attempt: Int) -> TimeInterval {
     let doublings = min(max(attempt, 0), 3)

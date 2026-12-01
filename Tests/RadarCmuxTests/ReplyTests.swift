@@ -109,6 +109,41 @@ enum ReplyTests {
         }
     }
 
+    struct Acks {
+        private func ack(boot: String?, nextSeq: UInt64) -> String {
+            let bootField = boot.map { #","boot_id":"\#($0)""# } ?? ""
+            return #"{"type":"ack"\#(bootField),"resume":{"gap":true,"next_seq":\#(nextSeq)}}"#
+        }
+
+        @Test func `isn't read from an event`() {
+            #expect(ackResume(#"{"type":"event","seq":3}"#, lastBootID: nil, afterSeq: 2) == nil)
+        }
+
+        @Test func `carries the boot id`() {
+            #expect(ackResume(ack(boot: "b1", nextSeq: 5), lastBootID: nil, afterSeq: 0)?.bootID == "b1")
+        }
+
+        @Test func `continues the same boot`() {
+            #expect(ackResume(ack(boot: "b1", nextSeq: 5), lastBootID: "b1", afterSeq: 4)?.fromStart == false)
+        }
+
+        @Test func `starts over on a new boot id`() {
+            #expect(ackResume(ack(boot: "b2", nextSeq: 50), lastBootID: "b1", afterSeq: 4)?.fromStart == true)
+        }
+
+        @Test func `starts over when asked to resume past the stream's end`() {
+            #expect(ackResume(ack(boot: nil, nextSeq: 3), lastBootID: nil, afterSeq: 500)?.fromStart == true)
+        }
+
+        @Test func `continues when resuming just before the stream's end`() {
+            #expect(ackResume(ack(boot: nil, nextSeq: 3), lastBootID: nil, afterSeq: 2)?.fromStart == false)
+        }
+
+        @Test func `never starts over when already reading from the start`() {
+            #expect(ackResume(ack(boot: nil, nextSeq: 0), lastBootID: nil, afterSeq: 0)?.fromStart == false)
+        }
+    }
+
     struct Reconnecting {
         @Test func `waits a second after the first failure`() {
             #expect(reconnectDelay(attempt: 0) == 1)
