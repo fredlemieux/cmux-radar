@@ -89,12 +89,18 @@ public nonisolated struct StatusSummary: Equatable, Sendable {
         self.idle = idle
     }
 
+    /// Counted in a loop rather than in `count(where:)` closures: Muter 17 can't compile a
+    /// mutant inside a closure of this nonisolated type in a main-actor module.
     public init(_ sessions: [SessionCardModel]) {
+        var counts: [SessionStatus: Int] = [:]
+        for session in sessions {
+            counts[session.status, default: 0] += 1
+        }
         self.init(
-            waiting: sessions.count { $0.status == .waiting },
-            permission: sessions.count { $0.status == .permission },
-            working: sessions.count { $0.status == .working },
-            idle: sessions.count { $0.status == .idle },
+            waiting: counts[.waiting] ?? 0,
+            permission: counts[.permission] ?? 0,
+            working: counts[.working] ?? 0,
+            idle: counts[.idle] ?? 0,
         )
     }
 

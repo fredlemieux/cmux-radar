@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 8/8 mutants on 2026-12-01 (Logic/SessionOrdering.swift)
+// MUTATION-VERIFIED: killed 8/8 mutants on 2026-11-19 (Logic/SessionOrdering.swift)
 import PropertyBased
 @testable import RadarUI
 import Testing

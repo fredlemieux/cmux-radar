@@ -110,7 +110,19 @@ nonisolated func cardModels(
             cards.append(card)
         }
     }
-    return sortedByUrgency(cards)
+    return byUrgency(cards)
+}
+
+/// The list's urgency order (permission, waiting, working, idle), as RadarUI's `SessionList`
+/// shows it. Stable, so the order within a status is kept.
+nonisolated func byUrgency(_ cards: [SessionCardModel]) -> [SessionCardModel] {
+    var ordered: [SessionCardModel] = []
+    for status in [SessionStatus.permission, .waiting, .working, .idle] {
+        for card in cards where card.status == status {
+            ordered.append(card)
+        }
+    }
+    return ordered
 }
 
 /// Oldest open decision first (sessions without one sort as oldest), then by session id.
