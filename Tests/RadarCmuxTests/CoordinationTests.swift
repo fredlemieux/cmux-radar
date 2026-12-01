@@ -100,9 +100,16 @@ enum CoordinationTests {
             #expect(sent.first?.params["selections"] == .strings(["SQLite"]))
         }
 
-        @Test func `drops an option id the question doesn't list`() {
-            let sent = requests(.answer(choices: [["zzz"]], requestID: "q1"), on: session(pending: question))
-            #expect(sent.first?.params["selections"] == .strings([""]))
+        @Test func `sends nothing for an option id the question doesn't list`() {
+            #expect(requests(.answer(choices: [["zzz"]], requestID: "q1"), on: session(pending: question)).isEmpty)
+        }
+
+        @Test func `sends nothing when one of several choices isn't listed`() {
+            #expect(requests(.answer(choices: [["opt1"], ["zzz"]], requestID: "q2"), on: session(pending: twoQuestions)).isEmpty)
+        }
+
+        @Test func `sends nothing for an empty choice`() {
+            #expect(requests(.answer(choices: [[]], requestID: "q1"), on: session(pending: question)).isEmpty)
         }
 
         @Test func `ignores choices beyond the questions`() {
@@ -110,9 +117,8 @@ enum CoordinationTests {
             #expect(sent.first?.params["selections"] == .strings(["Alpha"]))
         }
 
-        @Test func `sends no selections when the open decision isn't a question`() {
-            let sent = requests(.answer(choices: [["a"]], requestID: "q1"))
-            #expect(sent.first?.params["selections"] == .strings([]))
+        @Test func `sends nothing when the open decision isn't a question`() {
+            #expect(requests(.answer(choices: [["a"]], requestID: "q1")).isEmpty)
         }
     }
 

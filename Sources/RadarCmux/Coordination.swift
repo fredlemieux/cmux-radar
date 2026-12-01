@@ -26,7 +26,7 @@ public enum CmuxConnection: Equatable, Sendable {
 }
 
 /// The socket calls that carry out `action` on `session`, in order; empty when there's nothing
-/// to send (no surface to type into, or no open decision to answer). Callers check `isAllowed`
+/// sound to send (no surface to type into, or an answer that doesn't fit the open question). Callers check `isAllowed`
 /// first. Methods and params verified against cmux 0.64.22 (docs/SPEC.md §4).
 public func cmuxRequests(for action: SessionAction, on session: Session) -> [CmuxRequest] {
     var requests: [CmuxRequest] = []
@@ -38,7 +38,7 @@ public func cmuxRequests(for action: SessionAction, on session: Session) -> [Cmu
     case let .deny(_, requestID):
         requests = [permissionReply(requestID, mode: "deny")]
     case let .answer(choices, requestID):
-        requests = [questionReply(requestID, selections: selections(choices, in: session.pending))]
+        requests = selections(choices, in: session.pending).map { [questionReply(requestID, selections: $0)] } ?? []
     case let .approvePlan(requestID):
         requests = [planReply(requestID, mode: "manual", feedback: nil)]
     case let .rejectPlan(feedback, requestID):
@@ -99,25 +99,31 @@ func planReply(_ requestID: String, mode: String, feedback: String?) -> CmuxRequ
 /// One answer per question, by position: cmux pairs `selections[i]` with question `i`. An answer
 /// is the chosen options' labels in the question's order, joined with ", " for a multi-select
 /// question, as cmux's own Feed panel does. Option ids repeat across questions, so each choice is
-/// looked up in its own question only; an id that question doesn't list is dropped. Questions
-/// past the last choice get no answer.
-func selections(_ choices: [[String]], in decision: PendingDecision?) -> [String] {
+/// looked up in its own question only. Questions past the last choice get no answer.
+///
+/// Nil when there is nothing sound to send: the open decision isn't a question, or a choice is
+/// empty or names an option its question doesn't list. cmux would hand the agent a blank answer.
+func selections(_ choices: [[String]], in decision: PendingDecision?) -> [String]? {
     guard case let .question(_, questions)? = decision else {
-        return []
+        return nil
     }
     var answers: [String] = []
     for (question, chosen) in zip(questions, choices) {
-        answers.append(answer(chosen, to: question))
+        guard let text = answer(chosen, to: question) else {
+            return nil
+        }
+        answers.append(text)
     }
     return answers
 }
 
-func answer(_ chosen: [String], to question: Question) -> String {
+/// The labels of `chosen`, or nil when it is empty or names an option `question` doesn't list.
+func answer(_ chosen: [String], to question: Question) -> String? {
     var labels: [String] = []
     for option in question.options where chosen.contains(option.id) {
         labels.append(option.label)
     }
-    return labels.joined(separator: ", ")
+    return labels.count == Set(chosen).count && !labels.isEmpty ? labels.joined(separator: ", ") : nil
 }
 
 /// The decision a pending signal names, built from Feed's copy of it (the stream redacts the
