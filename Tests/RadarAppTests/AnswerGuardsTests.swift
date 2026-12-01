@@ -58,7 +58,8 @@ enum AnswerGuardsTests {
     }
 
     struct Locking {
-        let lock = SendLock(since: start, lastSeq: 1, requestID: "r1")
+        let lock = SendLock(since: start, lastSeq: 1, requestID: "r1", sending: false)
+        let inFlight = SendLock(since: start, lastSeq: 1, requestID: "r1", sending: true)
 
         @Test func `nothing in flight is unlocked`() {
             #expect(!isLocked(nil, on: session(pending: "r1"), now: start))
@@ -76,8 +77,64 @@ enum AnswerGuardsTests {
             #expect(!isLocked(lock, on: session(), now: later(1)))
         }
 
+        @Test func `stays locked for longer than a socket call can take`() {
+            #expect(isLocked(lock, on: session(pending: "r1"), now: later(10)))
+        }
+
         @Test func `unlocks after the timeout`() {
-            #expect(!isLocked(lock, on: session(pending: "r1"), now: later(5)))
+            #expect(!isLocked(lock, on: session(pending: "r1"), now: later(12)))
+        }
+
+        @Test func `stays locked while the answer is still being sent, whatever cmux reports`() {
+            #expect(isLocked(inFlight, on: session(pending: "r1", lastSeq: 2), now: later(60)))
+        }
+    }
+
+    struct Moves {
+        @Test func `notes a card that appears`() {
+            #expect(noteMoves(["a"], previous: [], movedAt: [:], now: start) == ["a": start])
+        }
+
+        @Test func `notes a card whose place changed`() {
+            #expect(noteMoves(["b", "a"], previous: ["a", "b"], movedAt: [:], now: start) == ["a": start, "b": start])
+        }
+
+        @Test func `leaves a card that kept its place`() {
+            #expect(noteMoves(["a", "c"], previous: ["a", "b", "c"], movedAt: [:], now: start) == ["c": start])
+        }
+
+        @Test func `keeps when a card last moved`() {
+            #expect(noteMoves(["a"], previous: ["a"], movedAt: ["a": start], now: later(9)) == ["a": start])
+        }
+
+        @Test func `forgets a card that has gone`() {
+            #expect(noteMoves([], previous: ["a"], movedAt: ["a": start], now: later(1)).isEmpty)
+        }
+
+        @Test func `a card that never moved is settled`() {
+            #expect(isSettled("a", movedAt: [:], now: start))
+        }
+
+        @Test func `a card that just moved isn't settled`() {
+            #expect(!isSettled("a", movedAt: ["a": start], now: later(0.5)))
+        }
+
+        @Test func `a card settles after the arming delay`() {
+            #expect(isSettled("a", movedAt: ["a": start], now: later(0.75)))
+        }
+    }
+
+    struct Outcomes {
+        @Test func `nothing reached cmux when the first call failed`() {
+            #expect(sendOutcome(failedAt: 0) == .nothingSent)
+        }
+
+        @Test func `part reached cmux when a later call failed`() {
+            #expect(sendOutcome(failedAt: 1) == .partlySent)
+        }
+
+        @Test func `all reached cmux without a failure`() {
+            #expect(sendOutcome(failedAt: nil) == .sent)
         }
     }
 }

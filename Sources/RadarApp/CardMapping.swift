@@ -93,21 +93,34 @@ nonisolated func refuse(_ pending: PendingDecision?) -> SessionAction? {
     return action
 }
 
-/// Every session that isn't ended, as a card. The list sorts them by urgency itself.
+/// Every session that isn't ended, as a card, in the order the list shows them: by urgency, then
+/// oldest decision first, then by session id. Never dictionary order, which can change on any
+/// insert and move a card under the pointer.
 nonisolated func cardModels(
     _ state: RadarState,
     now: Date,
     home: String,
     policy: Policy = .standard,
     shownAt: [String: Date] = [:],
+    movedAt: [String: Date] = [:],
 ) -> [SessionCardModel] {
     var cards: [SessionCardModel] = []
-    for session in state.sessions.values {
-        if let card = cardModel(session, now: now, home: home, policy: policy, shownAt: shownAt) {
+    for session in state.sessions.values.sorted(by: isListedBefore) {
+        if let card = cardModel(session, now: now, home: home, policy: policy, shownAt: shownAt, movedAt: movedAt) {
             cards.append(card)
         }
     }
-    return cards
+    return sortedByUrgency(cards)
+}
+
+/// Oldest open decision first (sessions without one sort as oldest), then by session id.
+nonisolated func isListedBefore(_ lhs: Session, _ rhs: Session) -> Bool {
+    let lhsSince = lhs.pendingSince ?? .distantPast
+    let rhsSince = rhs.pendingSince ?? .distantPast
+    if lhsSince != rhsSince {
+        return lhsSince < rhsSince
+    }
+    return lhs.id < rhs.id
 }
 
 /// A card's id is its session's, so focus and the Radar skin's blip stay put when a decision
@@ -118,6 +131,7 @@ nonisolated func cardModel(
     home: String,
     policy: Policy,
     shownAt: [String: Date] = [:],
+    movedAt: [String: Date] = [:],
 ) -> SessionCardModel? {
     guard let status = cardStatus(session.state) else {
         return nil
@@ -133,7 +147,8 @@ nonisolated func cardModel(
         replies: replies(for: session),
         permission: permission(for: session, now: now, policy: policy),
         canReply: canReply(session, now: now, policy: policy),
-        armed: isArmed(session.pending?.requestID, shownAt: shownAt, now: now),
+        armed: isArmed(session.pending?.requestID, shownAt: shownAt, now: now)
+            && isSettled(session.id.rawValue, movedAt: movedAt, now: now),
     )
 }
 

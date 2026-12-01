@@ -131,24 +131,6 @@ enum CardMappingTests {
         }
     }
 
-    struct CardIDs {
-        @Test func `is the session id, with or without a decision`() {
-            #expect(card(session(.needsPermission, pending: permission))?.id == id.rawValue)
-        }
-
-        @Test func `is armed once its decision has been shown long enough`() {
-            let shown = session(.needsPermission, pending: permission)
-            let model = cardModel(shown, now: start.addingTimeInterval(1), home: home, policy: .standard, shownAt: ["r1": start])
-            #expect(model?.armed == true)
-        }
-
-        @Test func `isn't armed while its decision is new`() {
-            let shown = session(.needsPermission, pending: permission)
-            let model = cardModel(shown, now: start.addingTimeInterval(0.2), home: home, policy: .standard, shownAt: ["r1": start])
-            #expect(model?.armed == false)
-        }
-    }
-
     struct Statuses {
         @Test func `working stays working`() {
             #expect(cardStatus(.working) == .working)

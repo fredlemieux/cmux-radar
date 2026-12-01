@@ -56,10 +56,25 @@ private func permissionRequested(seq: UInt64, requestID: String) -> CmuxStreamUp
     )
 }
 
-/// A `feed.list` reply holding permission requests with these ids.
-private func feedList(_ requestIDs: [String]) -> String {
-    let items = requestIDs.map { id in
-        #"{"kind":"permissionRequest","status":"pending","workstream_id":"\#(sessionID)","cwd":"/work","#
+/// cmux's `agent.hook.Stop` frame for `session`: its turn is over.
+private func stopped(_ session: String, seq: UInt64) -> CmuxStreamUpdate {
+    let payload = #"{"session_id":"\#(session)","hook_event_name":"Stop","cwd":"/work","phase":"completed","#
+        + #""surface_id":"S1","workspace_id":"W1"}"#
+    return .line(
+        #"{"type":"event","seq":\#(seq),"name":"agent.hook.Stop","occurred_at":"2026-11-24T10:00:00Z","#
+            + #""workspace_id":"W1","surface_id":"S1","payload":\#(payload)}"#,
+    )
+}
+
+/// A `feed.list` reply holding permission requests with these ids, on `session`.
+private func feedList(_ requestIDs: [String], session: String = sessionID) -> String {
+    feedList(requestIDs.map { (session, $0) })
+}
+
+/// A `feed.list` reply holding these `(session, request id)` permission requests.
+private func feedList(_ held: [(String, String)]) -> String {
+    let items = held.map { session, id in
+        #"{"kind":"permissionRequest","status":"pending","workstream_id":"\#(session)","cwd":"/work","#
             + #""request_id":"\#(id)","tool_name":"Bash","tool_input":"{\"command\":\"ls\"}"}"#
     }
     return #"{"id":"1","ok":true,"result":{"items":[\#(items.joined(separator: ","))]}}"#
@@ -228,9 +243,33 @@ enum RadarStoreTests {
         @Test func `answers again once the lock times out`() async {
             let shown = await shown()
             await shown.tap(.allow)
-            shown.clock.advance(6)
+            shown.clock.advance(13)
             await shown.tap(.deny)
             #expect(shown.transport.count("feed.permission.reply") == 2)
+        }
+
+        @Test func `sends nothing to a card that just moved under the pointer`() async {
+            let transport = FakeTransport(replies: ["feed.list": [feedList([("claude-0", "r0"), (sessionID, "r1")])]])
+            let clock = Clock()
+            let radar = store(transport, clock: clock)
+            await radar.handle(ack(boot: "b1", nextSeq: 10))
+            clock.advance(1)
+            await radar.handle(stopped("claude-0", seq: 12))
+            await radar.perform(.allow, on: sessionID, shown: "r1")
+            #expect(transport.count("feed.permission.reply") == 0)
+        }
+
+        @Test func `holds the session when the text went out but Enter didn't`() async {
+            let transport = FakeTransport(replies: ["feed.list": [feedList([]), feedList(["r1"])], "surface.send_key": [unreadable]])
+            let clock = Clock()
+            let radar = store(transport, clock: clock)
+            await radar.handle(ack(boot: "b1", nextSeq: 10))
+            await radar.handle(permissionRequested(seq: 12, requestID: "r1"))
+            await radar.handle(stopped(sessionID, seq: 13))
+            clock.advance(1)
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            #expect(transport.count("surface.send_text") == 1)
         }
 
         @Test func `jumps while an answer is in flight`() async {

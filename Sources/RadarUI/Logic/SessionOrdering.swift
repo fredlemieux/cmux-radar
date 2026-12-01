@@ -12,7 +12,7 @@ nonisolated func urgencyRank(_ status: SessionStatus) -> Int {
 
 /// Sorts by urgency. `sorted(by:)` is stable, so within a status the input order is kept
 /// (callers pass oldest first).
-nonisolated func sortedByUrgency(_ sessions: [SessionCardModel]) -> [SessionCardModel] {
+public nonisolated func sortedByUrgency(_ sessions: [SessionCardModel]) -> [SessionCardModel] {
     sessions.sorted { urgencyRank($0.status) < urgencyRank($1.status) }
 }
 

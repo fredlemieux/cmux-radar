@@ -21,6 +21,9 @@ final class RadarStore {
     private(set) var notice: String?
     /// When each open decision first appeared (`noteShown`); a card is inert until it is armed.
     private(set) var shownAt: [String: Date] = [:]
+    /// When each card last changed place in the list (`noteMoves`); it is inert until settled.
+    private(set) var movedAt: [String: Date] = [:]
+    @ObservationIgnored private var order: [String] = []
     var drafts: [String: String] = [:]
 
     @ObservationIgnored private let client: any CmuxTransport
@@ -42,7 +45,7 @@ final class RadarStore {
     }
 
     var cards: [SessionCardModel] {
-        cardModels(state, now: now, home: home, shownAt: shownAt)
+        cardModels(state, now: now, home: home, shownAt: shownAt, movedAt: movedAt)
     }
 
     /// Starts reading cmux and ticking the clock. Replays what cmux still holds (from seq 0), so
@@ -91,6 +94,9 @@ final class RadarStore {
     private func apply(_ event: RadarEvent) {
         state = reduce(state, event)
         shownAt = noteShown(state, in: shownAt, now: clock())
+        let newOrder = cardModels(state, now: now, home: home).map(\.id)
+        movedAt = noteMoves(newOrder, previous: order, movedAt: movedAt, now: clock())
+        order = newOrder
     }
 
     func handle(_ update: CmuxStreamUpdate) async {
@@ -136,6 +142,8 @@ final class RadarStore {
             log.notice("cmux restarted: starting over")
             state = RadarState()
             shownAt = [:]
+            movedAt = [:]
+            order = []
             locks = [:]
             bootstrappedAt = nil
         }
@@ -143,7 +151,7 @@ final class RadarStore {
         guard needsBootstrap(gap: gap, restarted: restarted, hasBootstrapped: hasBootstrapped), let listed = await feedList() else {
             return
         }
-        let stamp = Stamp(seq: bootstrapSeq(nextSeq: nextSeq), time: Date())
+        let stamp = Stamp(seq: bootstrapSeq(nextSeq: nextSeq), time: clock())
         bootstrappedAt = stamp.seq
         for event in bootstrapEvents(listed, stamp: stamp) {
             apply(event)
@@ -166,7 +174,10 @@ final class RadarStore {
         }
         return listed
     }
+}
 
+// Answering: the checks before a send, and the send itself.
+extension RadarStore {
     /// Reads the decision on the card as the tap lands, before any later event can replace it.
     private func tap(_ intent: CardIntent, on cardID: String) {
         let shown = state.sessions[SessionID(cardID)]?.pending?.requestID
@@ -188,9 +199,17 @@ final class RadarStore {
             await send(cmuxRequests(for: action, on: session))
             return
         }
-        locks[session.id] = SendLock(since: now, lastSeq: session.lastSeq, requestID: session.pending?.requestID)
-        if await !send(cmuxRequests(for: action, on: session)) {
-            locks[session.id] = nil
+        let lock = SendLock(since: now, lastSeq: session.lastSeq, requestID: session.pending?.requestID, sending: true)
+        locks[session.id] = lock
+        let outcome = await send(cmuxRequests(for: action, on: session))
+        locks[session.id] = outcome == .nothingSent ? nil : SendLock(
+            since: clock(),
+            lastSeq: lock.lastSeq,
+            requestID: lock.requestID,
+            sending: false,
+        )
+        if outcome == .partlySent {
+            notice = "The text reached the tab but Enter didn't. Press Enter there instead of sending it again."
         }
     }
 
@@ -202,6 +221,10 @@ final class RadarStore {
         }
         guard action == .jump || isArmed(session.pending?.requestID, shownAt: shownAt, now: now) else {
             notice = "A new request just arrived. Check it first."
+            return nil
+        }
+        guard action == .jump || isSettled(session.id.rawValue, movedAt: movedAt, now: now) else {
+            notice = "The list just changed. Check the card first."
             return nil
         }
         guard isAllowed(action, on: session, now: now) else {
@@ -220,8 +243,8 @@ final class RadarStore {
     /// waiting, so an answer after the timeout is lost. The countdown (from Feed's `created_at`)
     /// and the reply margin are what keep answers inside the window.
     @discardableResult
-    private func send(_ requests: [CmuxRequest]) async -> Bool {
-        for request in requests {
+    private func send(_ requests: [CmuxRequest]) async -> SendOutcome {
+        for (index, request) in requests.enumerated() {
             let reply: CmuxReply
             do {
                 reply = try await decodeReply(client.call(request))
@@ -231,10 +254,10 @@ final class RadarStore {
             if reply != .success {
                 log.error("\(request.method, privacy: .public) failed: \(String(describing: reply), privacy: .public)")
                 notice = "cmux didn't accept \(request.method): \(String(describing: reply))"
-                return false
+                return sendOutcome(failedAt: index)
             }
         }
-        return true
+        return sendOutcome(failedAt: nil)
     }
 }
 
