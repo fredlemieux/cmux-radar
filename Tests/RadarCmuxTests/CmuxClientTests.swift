@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: n/a — exercises the socket glue (CmuxSocket.swift), which is excluded from mutation
+// MUTATION-VERIFIED: n/a: exercises the socket glue (CmuxSocket.swift), which is excluded from mutation
 import Foundation
 import RadarCmux
 import Testing

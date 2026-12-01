@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: not yet run
+// MUTATION-VERIFIED: killed 9/10 mutants on 2026-12-01 (Coordination.swift). Muter reported line 159 (`!=` to `==`) as surviving; applied by hand it fails two Restarts tests, so the report is treated as a Muter artifact
 import Foundation
 import RadarCmux
 import RadarCore

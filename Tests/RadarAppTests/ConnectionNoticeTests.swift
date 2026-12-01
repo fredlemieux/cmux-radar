@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: n/a — RadarApp sits outside the mutation scope (scripts/mutate.sh); pinned by these examples
+// MUTATION-VERIFIED: n/a: RadarApp sits outside the mutation scope (scripts/mutate.sh); pinned by these examples
 @testable import RadarApp
 import RadarCmux
 import Testing

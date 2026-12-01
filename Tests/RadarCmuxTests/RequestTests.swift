@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: not yet run; Request.swift has one comparison (the optional after_seq)
+// MUTATION-VERIFIED: n/a: Request.swift has no operators Muter mutates (0 mutants on 2026-12-01)
 import Foundation
 import RadarCmux
 import Testing

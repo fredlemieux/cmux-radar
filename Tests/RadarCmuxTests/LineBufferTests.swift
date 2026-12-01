@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: not yet run
+// MUTATION-VERIFIED: killed 1/1 mutants on 2026-12-01 (LineBuffer.swift)
 import Foundation
 import RadarCmux
 import Testing

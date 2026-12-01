@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: n/a — test support
+// MUTATION-VERIFIED: n/a: test support
 import Darwin
 import Foundation
 import os

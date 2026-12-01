@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: not yet run
+// MUTATION-VERIFIED: killed 4/4 mutants on 2026-12-01 (Reply.swift)
 import Foundation
 import RadarCmux
 import RadarCore
