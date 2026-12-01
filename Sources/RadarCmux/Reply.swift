@@ -97,33 +97,46 @@ func failure(_ error: WireError?) -> CmuxReply {
     return .failed(code: code, message: message)
 }
 
-/// The decisions in a `feed.list` response, or nil when the call failed. The `result` object is
-/// handed to `decodeFeedList` as is, so the Feed item format is decoded in one place only.
+/// The Feed list in a `feed.list` response's `result`.
+struct WireFeedListReply: Decodable {
+    let result: WireFeedList?
+}
+
+/// The decisions in a `feed.list` response, or nil when the call failed or the result isn't a
+/// Feed list. The items go through the same `decisions(in:)` as `decodeFeedList`.
 public func decodeFeedListReply(_ line: String) -> [FeedDecision]? {
-    guard let result = resultObject(line) else {
+    guard decodeLine(WireReply.self, from: line)?.succeeded == true,
+          let list = decodeLine(WireFeedListReply.self, from: line)?.result
+    else {
         return nil
     }
-    return decodeFeedList(result)
+    return decisions(in: list)
 }
 
-/// The `result` of a successful call, re-encoded as JSON; nil for a failure or a non-object.
-func resultObject(_ line: String) -> Data? {
-    let reply = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
-    guard reply?["ok"] as? Bool == true, let result = reply?["result"] as? [String: Any] else {
-        return nil
-    }
-    return try? JSONSerialization.data(withJSONObject: result)
-}
-
-/// Sorts a stream line into a frame, a refusal or cmux's error frame.
+/// Sorts a stream line into a frame, a refusal or a failure. Besides plain-text refusals and
+/// cmux's `type: "error"` frame, a JSON call reply carrying an error can answer the subscription:
+/// password mode sends `auth_required` that way and keeps the connection open.
 public func classifyStreamLine(_ line: String) -> StreamLine {
     if isPlainTextRefusal(line) {
         return .refused(refusalMessage(line))
     }
-    if let frame = decodeLine(WireStreamLine.self, from: line), frame.type == "error" {
-        return .failed(frame.error?.message ?? "cmux ended the event stream")
+    guard let frame = decodeLine(WireStreamLine.self, from: line), let error = frame.error else {
+        return .frame(line)
     }
-    return .frame(line)
+    if frame.type == "error" {
+        return .failed(error.message ?? "cmux ended the event stream")
+    }
+    return streamLine(failure(error))
+}
+
+func streamLine(_ reply: CmuxReply) -> StreamLine {
+    if case let .refused(message) = reply {
+        return .refused(message)
+    }
+    if case let .failed(_, message) = reply {
+        return .failed(message)
+    }
+    return .failed("cmux reported an error")
 }
 
 /// The stream position of an event frame; nil for acks, heartbeats and anything unreadable.

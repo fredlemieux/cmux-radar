@@ -25,6 +25,11 @@ public func decodeFeedList(_ data: Data) -> [FeedDecision]? {
     guard let list = try? JSONDecoder().decode(WireFeedList.self, from: data) else {
         return nil
     }
+    return decisions(in: list)
+}
+
+/// The open decisions in a decoded Feed list.
+func decisions(in list: WireFeedList) -> [FeedDecision] {
     var decisions: [FeedDecision] = []
     for entry in list.items {
         if let item = entry.value, let decision = feedDecision(item) {

@@ -64,6 +64,20 @@ enum CmuxClientTests {
             #expect(updates == [.problem(.refused("Access denied - only processes started inside cmux can connect"))])
         }
 
+        @Test func `reports password mode's auth_required reply as a refusal`() async {
+            let authRequired = #"{"id":"1","ok":false,"error":{"code":"auth_required","message":"Authentication required."}}"#
+            let server = FakeCmuxServer(connections: [[authRequired]])
+            let updates = await firstUpdates(1, from: CmuxClient(socketPath: server.path), after: nil)
+            #expect(updates == [.problem(.refused("Authentication required."))])
+        }
+
+        @Test func `reports an error frame after events as a drop`() async {
+            let slow = #"{"type":"error","ok":false,"error":{"code":"slow_consumer","message":"too slow"}}"#
+            let server = FakeCmuxServer(connections: [[ack, event, slow]])
+            let updates = await firstUpdates(3, from: CmuxClient(socketPath: server.path), after: nil)
+            #expect(updates.last == .problem(.dropped("too slow")))
+        }
+
         @Test func `reports a missing socket as unavailable`() async {
             let client = CmuxClient(socketPath: NSTemporaryDirectory() + "radar-missing.sock")
             let updates = await firstUpdates(1, from: client, after: nil)

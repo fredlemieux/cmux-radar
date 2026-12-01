@@ -51,6 +51,10 @@ enum ReplyTests {
             #expect(decodeFeedListReply(#"{"id":"1","ok":true,"result":{}}"#) == nil)
         }
 
+        @Test func `is nil for a failed call that still carries a result`() {
+            #expect(decodeFeedListReply(#"{"id":"1","ok":false,"result":{"items":[]}}"#) == nil)
+        }
+
         @Test func `is nil for a refusal`() {
             #expect(decodeFeedListReply(refusalLine) == nil)
         }
@@ -68,6 +72,21 @@ enum ReplyTests {
 
         @Test func `reads a plain-text error as a refusal`() {
             #expect(classifyStreamLine(refusalLine) == .refused("Access denied - only processes started inside cmux can connect"))
+        }
+
+        @Test func `reads password mode's auth_required reply as a refusal`() {
+            let line = #"{"id":"1","ok":false,"error":{"code":"auth_required","message":"Authentication required."}}"#
+            #expect(classifyStreamLine(line) == .refused("Authentication required."))
+        }
+
+        @Test func `reads any other error reply as a failure`() {
+            let line = #"{"id":"1","ok":false,"error":{"code":"invalid_request","message":"bad"}}"#
+            #expect(classifyStreamLine(line) == .failed("bad"))
+        }
+
+        @Test func `passes a heartbeat through`() {
+            let line = #"{"type":"heartbeat","latest_seq":4}"#
+            #expect(classifyStreamLine(line) == .frame(line))
         }
 
         @Test func `reads an error frame as a failure`() {
