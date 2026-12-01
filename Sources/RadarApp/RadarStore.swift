@@ -21,15 +21,18 @@ final class RadarStore {
     private(set) var notice: String?
     var drafts: [String: String] = [:]
 
-    @ObservationIgnored private let client: CmuxClient
+    @ObservationIgnored private let client: any CmuxTransport
     @ObservationIgnored private let home: String
-    @ObservationIgnored private var hasBootstrapped = false
+    /// The stream position Feed was last read at; nil until a read succeeds for this cmux boot.
+    @ObservationIgnored private var bootstrappedAt: UInt64?
+    /// Sessions with an answer on its way: a second tap waits for it rather than typing twice.
+    @ObservationIgnored private var sending: Set<SessionID> = []
     @ObservationIgnored private var lastBootID: String?
     @ObservationIgnored private var oldConnection: CmuxConnection?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let log = Logger(subsystem: "cmux-radar", category: "store")
 
-    init(client: CmuxClient, home: String) {
+    init(client: any CmuxTransport, home: String) {
         self.client = client
         self.home = home
     }
@@ -57,12 +60,12 @@ final class RadarStore {
 
     var actions: SessionActions {
         SessionActions(
-            reply: { [weak self] id, text in self?.perform(.reply(text), on: id) },
-            pick: { [weak self] id, option in self?.perform(.pick(option.index), on: id) },
-            allow: { [weak self] id in self?.perform(.allow, on: id) },
-            always: { [weak self] id in self?.perform(.always, on: id) },
-            deny: { [weak self] id in self?.perform(.deny, on: id) },
-            jump: { [weak self] id in self?.perform(.jump, on: id) },
+            reply: { [weak self] id, text in self?.tap(.reply(text), on: id) },
+            pick: { [weak self] id, option in self?.tap(.pick(option.index), on: id) },
+            allow: { [weak self] id in self?.tap(.allow, on: id) },
+            always: { [weak self] id in self?.tap(.always, on: id) },
+            deny: { [weak self] id in self?.tap(.deny, on: id) },
+            jump: { [weak self] id in self?.tap(.jump, on: id) },
         )
     }
 
@@ -84,10 +87,10 @@ final class RadarStore {
         state = reduce(state, event)
     }
 
-    private func handle(_ update: CmuxStreamUpdate) async {
+    func handle(_ update: CmuxStreamUpdate) async {
         switch update {
         case let .problem(problem):
-            log.info("cmux stream: \(String(describing: problem), privacy: .public)")
+            log.notice("cmux stream: \(String(describing: problem), privacy: .public)")
             connection = CmuxConnection(problem)
         case let .line(line):
             await handle(decodeFrame(line))
@@ -109,6 +112,9 @@ final class RadarStore {
 
     /// The stream redacts the decision's text; Feed has it.
     private func lookUp(_ context: SessionContext, requestID: String, stamp: Stamp) async {
+        guard needsLookup(stamp, bootstrappedAt: bootstrappedAt) else {
+            return
+        }
         let listed = await feedList() ?? []
         if let event = decisionEvent(context, requestID: requestID, stamp: stamp, listed: listed) {
             apply(event)
@@ -123,12 +129,14 @@ final class RadarStore {
         if restarted {
             log.notice("cmux restarted: starting over")
             state = RadarState()
+            bootstrappedAt = nil
         }
+        let hasBootstrapped = bootstrappedAt != nil
         guard needsBootstrap(gap: gap, restarted: restarted, hasBootstrapped: hasBootstrapped), let listed = await feedList() else {
             return
         }
-        hasBootstrapped = true
         let stamp = Stamp(seq: bootstrapSeq(nextSeq: nextSeq), time: Date())
+        bootstrappedAt = stamp.seq
         for event in bootstrapEvents(listed, stamp: stamp) {
             apply(event)
         }
@@ -151,8 +159,14 @@ final class RadarStore {
         return listed
     }
 
-    /// Re-checks the action against the session as it is now, then sends it.
-    private func perform(_ intent: CardIntent, on cardID: String) {
+    private func tap(_ intent: CardIntent, on cardID: String) {
+        Task { await perform(intent, on: cardID) }
+    }
+
+    /// Re-checks the action against the session as it is now, then sends it. One answer per
+    /// session at a time: the state only moves on when cmux's event comes back, so a second tap
+    /// would pass the check and type or answer twice.
+    func perform(_ intent: CardIntent, on cardID: String) async {
         let card = cardRef(cardID)
         guard let session = state.sessions[card.sessionID],
               let action = sessionAction(for: intent, on: session, shown: card.requestID)
@@ -164,6 +178,12 @@ final class RadarStore {
             notice = refusalNotice(for: action)
             return
         }
+        guard !sending.contains(session.id) else {
+            notice = "Still sending the last answer to this session."
+            return
+        }
+        sending.insert(session.id)
+        defer { sending.remove(session.id) }
         notice = nil
         if case .reply = action, let card = cardModel(session, now: now, home: home, policy: .standard) {
             drafts[draftKey(for: card)] = nil
@@ -171,7 +191,7 @@ final class RadarStore {
         if action == .jump {
             openCmux()
         }
-        Task { await send(cmuxRequests(for: action, on: session)) }
+        await send(cmuxRequests(for: action, on: session))
     }
 
     /// Sends `requests` in order, stopping at the first cmux doesn't accept. A Feed reply's `ok`
@@ -187,6 +207,7 @@ final class RadarStore {
                 reply = .failed(code: "socket", message: String(describing: error))
             }
             if reply != .success {
+                log.error("\(request.method, privacy: .public) failed: \(String(describing: reply), privacy: .public)")
                 notice = "cmux didn't accept \(request.method): \(String(describing: reply))"
                 return
             }
