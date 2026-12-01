@@ -220,6 +220,20 @@ enum CoordinationTests {
         }
     }
 
+    struct LookupNeeded {
+        @Test func `looks up every request before Feed was first read`() {
+            #expect(needsLookup(Stamp(seq: 3, time: occurred), bootstrappedAt: nil))
+        }
+
+        @Test func `skips a request at the position Feed was read`() {
+            #expect(!needsLookup(Stamp(seq: 10, time: occurred), bootstrappedAt: 10))
+        }
+
+        @Test func `looks up a request after the position Feed was read`() {
+            #expect(needsLookup(Stamp(seq: 11, time: occurred), bootstrappedAt: 10))
+        }
+    }
+
     struct Restarts {
         let state = RadarState(sessions: [SessionID(sessionID): session()])
 

@@ -155,6 +155,16 @@ public func bootstrapEvents(_ listed: [FeedDecision], stamp: Stamp) -> [RadarEve
     return events
 }
 
+/// Whether a pending request needs its own `feed.list` lookup. One from at or before the
+/// position Feed was last read at (a launch replay) is already covered by that read: Feed either
+/// held it, and it is open, or had let it go.
+public func needsLookup(_ stamp: Stamp, bootstrappedAt: UInt64?) -> Bool {
+    guard let bootstrappedAt else {
+        return true
+    }
+    return stamp.seq > bootstrappedAt
+}
+
 /// The position a bootstrap read sits at: the last event before `nextSeq`.
 public func bootstrapSeq(nextSeq: UInt64) -> UInt64 {
     nextSeq > 0 ? nextSeq - 1 : 0
