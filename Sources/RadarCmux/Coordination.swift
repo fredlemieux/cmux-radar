@@ -174,8 +174,8 @@ public func bootstrapSeq(nextSeq: UInt64) -> UInt64 {
 /// ids) the stream's next position is at or behind events Radar already applied. cmux numbers its
 /// stream per process, so every new event would look stale: start over.
 public func cmuxRestarted(_ state: RadarState, nextSeq: UInt64, bootID: String?, lastBootID: String?) -> Bool {
-    if let bootID, let lastBootID {
-        return bootID != lastBootID
+    if bootID != nil, lastBootID != nil {
+        return isNewBoot(bootID, after: lastBootID)
     }
     for session in state.sessions.values where session.lastSeq >= nextSeq {
         return true
