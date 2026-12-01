@@ -43,21 +43,22 @@ Mockups for every skin and surface: [docs/design/mockups](docs/design/mockups/RE
 ## Architecture
 
 ```
-cmux  ──  events stream · list-notifications · read-screen · send / send-key · Feed
+cmux  ──  events.stream · feed.list · feed.*.reply · surface.send_text / send_key / focus
   │
-RadarCore            Swift package, no UI
-  ├─ CmuxClient      talks to the cmux socket / CLI
-  ├─ SessionStore    live [Session] view models (status, summary, question, options)
-  ├─ Actions         reply(), allow(), deny(), jump()
-  ├─ Summariser      optional; short "what happened" lines from the transcript
-  └─ Hotkeys         ⌘1–9 answer · ⇥ next · ⌥⏎ jump to tab · ⌥Space inbox
+RadarCmux            the cmux adapter: decodes frames and Feed items, builds socket calls
+  └─ CmuxClient      the one I/O file: Unix-socket calls + reconnecting event stream
   │
-RadarUI              shared building blocks: ReplyField, PermissionBar, StatusToken
+RadarCore            pure domain logic, no UI, no I/O
+  ├─ Reducer         (state, event) -> state; sessions, statuses, open decisions
+  ├─ Actions         reply · allow · deny · answer · approve / reject plan · jump, and when each is allowed
+  └─ SuggestedReplies chips from the agent's own numbered list
   │
-Skins                ClassicSkin · RadarSkin · …  (each one SwiftUI file implementing `Skin`)
+RadarUI              presentational SwiftUI: cards, popovers, skins (Classic, Radar)
   │
-Apps                 menu bar app (MenuBarExtra) · cmux sidebar extension
+RadarApp             menu bar app: RadarStore binds the reducer, the client and the Classic popover
 ```
+
+Planned, not built yet: a reader for cmux's local state files (tab titles, last messages), summaries, hotkeys and the inbox panel.
 
 ### Design rules
 
@@ -87,7 +88,7 @@ cmux's default socket mode only accepts commands from processes started inside i
 1. In cmux, open **Settings** (⌘,) and go to **Automation**.
 2. Set **Socket Control Mode** to **Automation mode** ("Allow external local automation clients from this macOS user").
 
-cmux applies the change straight away and Radar retries every few seconds, so there's no need to restart either app. Radar never changes cmux's settings itself. Password mode isn't supported yet.
+cmux applies the change straight away and Radar retries every few seconds, so there's no need to restart either app. Radar never changes cmux's settings itself. Password mode isn't supported yet: Radar shows the same refusal and instructions.
 
 ### What works today
 
@@ -118,8 +119,8 @@ Not yet:
 | Warning triangle in the menu bar; the popover says "cmux isn't letting Radar connect" | cmux is in its default socket mode. Switch it to Automation mode (above). Radar connects within a few seconds. |
 | The popover says "cmux isn't running" | Start cmux. If it is running, check which socket Radar is using (below). |
 | It connected from one terminal but not another | Started from inside a cmux terminal, Radar counts as a cmux process and may be let in without Automation mode. Started anywhere else, it needs Automation mode. |
-| Which socket is Radar using? | `CMUX_SOCKET_PATH` if set; otherwise the path cmux writes to `~/.local/state/cmux/last-socket-path` (or the older `~/Library/Application Support/cmux/last-socket-path`). |
-| What is Radar seeing? | `log stream --predicate 'subsystem == "cmux-radar"'` prints each connection change and failed call. |
+| Which socket is Radar using? | `CMUX_SOCKET_PATH` if set. Otherwise the first of these that accepts a connection, checked again on every reconnect: `~/.local/state/cmux/cmux.sock`, each path in cmux's `last-socket-path` marker files (`~/.local/state/cmux/`, then the older `~/Library/Application Support/cmux/`, then `/tmp/cmux-last-socket-path`), then `~/.local/state/cmux/cmux-<uid>.sock`. |
+| What is Radar seeing? | `log stream --predicate 'subsystem == "cmux-radar"'` prints each connection change, stream problem, cmux restart and failed call. Everything Radar logs is at notice level or above, so no `--level` flag is needed. |
 
 ## Development
 
