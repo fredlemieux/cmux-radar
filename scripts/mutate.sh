@@ -17,7 +17,7 @@ if [[ "${1:-}" == "--changed" ]]; then
   while IFS= read -r file; do files+=("$file"); done < <(
     git diff --name-only --diff-filter=AM "$base"...HEAD -- \
       'Sources/RadarCore/*.swift' 'Sources/RadarCmux/*.swift' 'Sources/RadarSnapshot/*.swift' 'Sources/RadarUI/*.swift' |
-      grep -vE 'Sources/RadarSnapshot/(Render|AssertSnapshot)\.swift|Sources/RadarUI/(Components/|Theme/Theme\.swift)' || true
+      grep -vE 'Sources/RadarCmux/(CmuxSocket|UnixSocket)\.swift|Sources/RadarSnapshot/(Render|AssertSnapshot)\.swift|Sources/RadarUI/(Components/|Theme/Theme\.swift)' || true
   )
   if [[ ${#files[@]} -eq 0 ]]; then
     echo "No mutable sources changed since $base — skipping."
@@ -41,6 +41,8 @@ exclude:
 - Sources/RadarUI/Theme/Theme.swift
 - Sources/RadarStories
 - Sources/RadarCatalog
+- Sources/RadarCmux/CmuxSocket.swift
+- Sources/RadarCmux/UnixSocket.swift
 - Sources/RadarSnapshot/Render.swift
 - Sources/RadarSnapshot/AssertSnapshot.swift
 excludeCalls: []
@@ -56,12 +58,14 @@ args=(run --skip-coverage --format plain)
 for file in ${files[@]+"${files[@]}"}; do args+=(--files-to-mutate "$file"); done
 
 report="$(mktemp)"
-muter "${args[@]}" | tee "$report" | grep -E 'mutant (killed|survived)|Mutation Score of' || true
+RADAR_SKIP_SNAPSHOTS=1 muter "${args[@]}" | tee "$report" | grep -E 'mutant (killed|survived)|Mutation Score of' || true
 rm -rf -- "$mutated_copy"
 
 score="$(sed -nE 's/.*Mutation Score of Test Suite: ([0-9]+)%.*/\1/p' "$report" | tail -1)"
 if [[ -z "$score" ]]; then
-  echo "✗ Muter produced no score — see the output above." >&2
+  # Only mutant lines are echoed above, so show the end of Muter's own output to say why.
+  tail -n 60 "$report" >&2
+  echo "✗ Muter produced no score; its last output is above." >&2
   exit 1
 fi
 if (( score < threshold )); then

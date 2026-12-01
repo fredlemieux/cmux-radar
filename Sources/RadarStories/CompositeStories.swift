@@ -131,6 +131,7 @@ nonisolated extension Stories {
         card("Waiting, no replies", SampleSessions.waitingNoReplies, height: 210),
         card("Waiting, can't reply", SampleSessions.waitingCantReply, height: 200),
         card("Permission", SampleSessions.permission, height: 210),
+        card("Permission just arrived", SampleSessions.permissionJustArrived, height: 210),
         card("Permission expired", SampleSessions.permissionExpired, height: 190),
         card("Working", SampleSessions.working, height: 120),
         card("Idle", SampleSessions.idle, height: 70),

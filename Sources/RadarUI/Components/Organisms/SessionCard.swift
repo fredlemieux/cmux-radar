@@ -93,6 +93,7 @@ public struct SessionCard: View {
                     onDeny: { actions.deny(session.id) },
                     onJump: { actions.jump(session.id) },
                 )
+                .disabled(!session.armed)
             } else {
                 // No request details: there's still always something to do.
                 ActionButton("Jump to tab", style: .primary) { actions.jump(session.id) }
@@ -112,6 +113,8 @@ public struct SessionCard: View {
         }
         if session.canReply, !session.replies.isEmpty {
             ReplyChips(session.replies) { actions.pick(session.id, $0) }
+                .disabled(!session.armed)
+                .opacity(session.armed ? 1 : theme.opacity.disabled)
         }
         ReplyField(
             placeholder: "Reply to \(session.name)…",
@@ -120,6 +123,7 @@ public struct SessionCard: View {
             onReply: { actions.reply(session.id, $0) },
             onJump: { actions.jump(session.id) },
         )
+        .disabled(!session.armed)
     }
 
     private var fill: Color {

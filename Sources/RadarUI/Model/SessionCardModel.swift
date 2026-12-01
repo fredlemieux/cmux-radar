@@ -11,6 +11,9 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
     public let permission: PermissionModel?
     public let progress: Double?
     public let canReply: Bool
+    /// False for a moment after a new decision appears: its buttons, chips and reply are shown
+    /// disabled, so a click aimed at the previous card can't land on the new one.
+    public let armed: Bool
 
     public init(
         id: String,
@@ -24,6 +27,7 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
         permission: PermissionModel? = nil,
         progress: Double? = nil,
         canReply: Bool = true,
+        armed: Bool = true,
     ) {
         self.id = id
         self.name = name
@@ -36,6 +40,7 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
         self.permission = permission
         self.progress = progress
         self.canReply = canReply
+        self.armed = armed
     }
 }
 
@@ -84,12 +89,18 @@ public nonisolated struct StatusSummary: Equatable, Sendable {
         self.idle = idle
     }
 
+    /// Counted in a loop rather than in `count(where:)` closures: Muter 17 can't compile a
+    /// mutant inside a closure of this nonisolated type in a main-actor module.
     public init(_ sessions: [SessionCardModel]) {
+        var counts: [SessionStatus: Int] = [:]
+        for session in sessions {
+            counts[session.status, default: 0] += 1
+        }
         self.init(
-            waiting: sessions.count { $0.status == .waiting },
-            permission: sessions.count { $0.status == .permission },
-            working: sessions.count { $0.status == .working },
-            idle: sessions.count { $0.status == .idle },
+            waiting: counts[.waiting] ?? 0,
+            permission: counts[.permission] ?? 0,
+            working: counts[.working] ?? 0,
+            idle: counts[.idle] ?? 0,
         )
     }
 

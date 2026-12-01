@@ -12,7 +12,9 @@ public enum SessionAction: Equatable, Sendable {
     case reply(String)
     case allow(PermissionScope, requestID: String)
     case deny(message: String?, requestID: String)
-    case answer(optionIDs: [String], requestID: String)
+    /// `choices[i]` are the ids of the options chosen for question `i` of the open decision. Option
+    /// ids repeat across questions (`opt0` in each), so a choice is only meaningful by position.
+    case answer(choices: [[String]], requestID: String)
     case approvePlan(requestID: String)
     case rejectPlan(feedback: String?, requestID: String)
     case jump

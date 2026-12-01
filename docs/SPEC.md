@@ -1,6 +1,6 @@
 # cmux-radar v1 spec
 
-Status: draft for review. Nothing here is implemented yet.
+Status: draft. `RadarCore`, the cmux adapter (`RadarCmux`) and a first menu bar app (`RadarApp`) are implemented; the README lists what works today.
 
 ## 1. Goal
 
@@ -123,7 +123,7 @@ Known v1 limits:
 |---|---|---|
 | `reply(text)` | `waiting` or `idle`, and `surfaceID != nil` | Re-check state right before sending. `surface.send_text` then `surface.send_key enter`. Never sends while `working` (the text would land mid-turn). |
 | `allow(.once / .always)`, `deny` | `needsPermission`, pending not expired | `feed.permission.reply { request_id, mode }`. cmux takes no deny message, so `RadarAction.deny`'s `message` is dropped until it does. |
-| `answer(optionIDs)` | `needsAnswer` | `feed.question.reply { request_id, selections }`. `selections` holds one string per question, in order: the chosen options' **labels**, not their ids, joined with `", "` for a multi-select question. cmux writes them into Claude's AskUserQuestion answers by position (`claudeAskUserQuestionInput` in the CLI); its Feed panel and TUI send the same. Option ids are cmux's (`opt0`, `opt1`… per question), so they repeat across questions: `optionIDs` alone can't say which question a choice answers once there are several (tracked for the adapter PR). |
+| `answer(choices)` | `needsAnswer` | `feed.question.reply { request_id, selections }`. `selections` holds one string per question, in order: the chosen options' **labels**, not their ids, joined with `", "` for a multi-select question. cmux writes them into Claude's AskUserQuestion answers by position (`claudeAskUserQuestionInput` in the CLI); its Feed panel and TUI send the same. Option ids are cmux's (`opt0`, `opt1`… per question), so they repeat across questions. `SessionAction.answer(choices:)` therefore carries one list of option ids per question, by position, and Radar sends nothing when a choice is empty or names an option its question doesn't list. |
 | `approvePlan(mode)` / `rejectPlan(feedback)` | `needsPlanApproval` | `feed.exit_plan.reply { request_id, mode, feedback? }`; reject is mode `deny` |
 | `jump()` | always | `feed.jump { workstream_id }` (the session id), else focus the surface |
 
@@ -169,13 +169,16 @@ Rules:
 ## 5. Architecture
 
 ```
-RadarCore (SwiftPM library, no UI, fully unit-tested)
-  CmuxSocket        Unix-socket client: request/response + event stream
-  CmuxStateReader   adapter over ~/.cmuxterm files (tail-reads, never loads whole files)
-  Reducer           pure (SessionStore.State, Event) -> State
-  SessionStore      @Observable; owns state, persists seq
-  Actions           reply / allow / deny / answer / plan / jump
-  Hotkeys           ⌘1–9 answer · ⇥ next session · ⌥⏎ jump · ⌥Space inbox
+RadarCore (SwiftPM library, no UI, no I/O, fully unit-tested)
+  Reducer           pure (RadarState, RadarEvent) -> RadarState
+  Actions           reply / allow / deny / answer / plan / jump, and isAllowed
+  SuggestedReplies  chips from the agent's own numbered list
+
+RadarCmux (SwiftPM library; pure except one file)
+  FrameDecoder, FeedItems   cmux frames and Feed items -> RadarEvents and decisions
+  Request, Reply, Coordination   socket calls for actions, Feed lookups, resume rules
+  CmuxSocket        the only I/O: Unix-socket calls + reconnecting, resuming event stream
+  CmuxStateReader   (planned) adapter over ~/.cmuxterm files (tail-reads, never loads whole files)
 
 RadarUI (SwiftPM library)
   ReplyField, PermissionBar, QuestionOptions, StatusToken, SessionCardModel
@@ -183,7 +186,10 @@ RadarUI (SwiftPM library)
 Skins (SwiftPM library)
   ClassicSkin, RadarSkin
 
-RadarApp (Xcode app target, MenuBarExtra, LSUIElement)
+RadarApp (SwiftPM executable, MenuBarExtra, accessory activation policy; an app bundle comes later)
+  RadarStore        @Observable; drives the reducer from the stream, sends actions (seq not yet persisted)
+  CardMapping       sessions -> RadarUI cards, card taps -> actions
+  Hotkeys           (planned) ⌘1–9 answer · ⇥ next session · ⌥⏎ jump · ⌥Space inbox
 ```
 
 `workstream.jsonl` grows large (74 MB on the dev machine), so `CmuxStateReader` must tail from a stored byte offset, never read it in full.

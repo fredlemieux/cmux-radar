@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 10/10 mutants on 2026-11-19 (Actions.swift)
+// MUTATION-VERIFIED: killed 10/10 mutants on 2026-12-01 (Actions.swift)
 import Foundation
 import PropertyBased
 @testable import RadarCore
@@ -87,7 +87,15 @@ enum IsAllowedTests {
     struct Answer {
         @Test func `is allowed for an open question`() {
             #expect(isAllowed(
-                .answer(optionIDs: ["a"], requestID: "req-2"),
+                .answer(choices: [["a"]], requestID: "req-2"),
+                on: session("s", .needsAnswer, pending: question, pendingSince: epoch),
+                now: epoch,
+            ))
+        }
+
+        @Test func `is allowed with a choice for each of several questions`() {
+            #expect(isAllowed(
+                .answer(choices: [["a"], ["b"]], requestID: "req-2"),
                 on: session("s", .needsAnswer, pending: question, pendingSince: epoch),
                 now: epoch,
             ))
@@ -95,17 +103,17 @@ enum IsAllowedTests {
 
         @Test func `is refused for another question`() {
             let open = session("s", .needsAnswer, pending: question, pendingSince: epoch)
-            #expect(!isAllowed(.answer(optionIDs: ["a"], requestID: "req-old"), on: open, now: epoch))
+            #expect(!isAllowed(.answer(choices: [["a"]], requestID: "req-old"), on: open, now: epoch))
         }
 
         @Test func `is refused inside the safety margin`() {
             let open = session("s", .needsAnswer, pending: question, pendingSince: epoch)
-            #expect(!isAllowed(.answer(optionIDs: ["a"], requestID: "req-2"), on: open, now: at(cutoff + 1)))
+            #expect(!isAllowed(.answer(choices: [["a"]], requestID: "req-2"), on: open, now: at(cutoff + 1)))
         }
 
         @Test func `is refused for a permission request`() {
             let open = session("s", .needsPermission, pending: permission, pendingSince: epoch)
-            #expect(!isAllowed(.answer(optionIDs: ["a"], requestID: "req-2"), on: open, now: epoch))
+            #expect(!isAllowed(.answer(choices: [["a"]], requestID: "req-2"), on: open, now: epoch))
         }
     }
 
