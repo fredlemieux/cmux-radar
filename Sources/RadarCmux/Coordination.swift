@@ -143,11 +143,13 @@ public func decisionEvent(
 }
 
 /// A `feed.list` read as reducer events: each held decision opens on its session, then any other
-/// open decision is closed. `stamp` is the stream position the list was read at.
+/// open decision is closed. `stamp` is the stream position the list was read at. A decision
+/// opens at the time Feed created it, so its countdown shows the time Feed really has left.
 public func bootstrapEvents(_ listed: [FeedDecision], stamp: Stamp) -> [RadarEvent] {
     var events: [RadarEvent] = []
     for item in listed {
-        events.append(.decisionRequested(SessionContext(id: item.sessionID, cwd: item.cwd), item.decision, stamp: stamp))
+        let opened = Stamp(seq: stamp.seq, time: item.createdAt ?? stamp.time)
+        events.append(.decisionRequested(SessionContext(id: item.sessionID, cwd: item.cwd), item.decision, stamp: opened))
     }
     events.append(decisionsListed(listed, stamp: stamp))
     return events

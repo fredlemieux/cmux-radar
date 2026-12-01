@@ -30,9 +30,12 @@ struct WireFeedItem: Decodable {
     let questionMultiSelect: WireFlag?
     let questionOptions: [WireOption]?
     let questions: [WireQuestion]?
+    /// ISO 8601, when Feed received the item.
+    let createdAt: String?
 
     enum CodingKeys: String, CodingKey {
         case kind, status, cwd, questions, plan
+        case createdAt = "created_at"
         case workstreamID = "workstream_id"
         case requestID = "request_id"
         case toolName = "tool_name"

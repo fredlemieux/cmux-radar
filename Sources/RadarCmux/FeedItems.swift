@@ -6,11 +6,15 @@ public struct FeedDecision: Equatable, Sendable {
     public let sessionID: SessionID
     public let cwd: String
     public let decision: PendingDecision
+    /// When Feed received the decision (`created_at`), so a decision read at launch keeps the age
+    /// it already has. Nil when cmux sent no readable time.
+    public let createdAt: Date?
 
-    public init(sessionID: SessionID, cwd: String, decision: PendingDecision) {
+    public init(sessionID: SessionID, cwd: String, decision: PendingDecision, createdAt: Date? = nil) {
         self.sessionID = sessionID
         self.cwd = cwd
         self.decision = decision
+        self.createdAt = createdAt
     }
 }
 
@@ -56,7 +60,12 @@ func feedDecision(_ item: WireFeedItem) -> FeedDecision? {
         item,
         requestID: requestID,
     ) {
-        return FeedDecision(sessionID: SessionID(sessionID), cwd: item.cwd ?? "", decision: decision)
+        return FeedDecision(
+            sessionID: SessionID(sessionID),
+            cwd: item.cwd ?? "",
+            decision: decision,
+            createdAt: item.createdAt.flatMap(cmuxDate),
+        )
     }
     return nil
 }

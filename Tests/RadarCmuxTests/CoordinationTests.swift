@@ -180,6 +180,17 @@ enum CoordinationTests {
             #expect(bootstrapEvents(listed, stamp: stamp).first == opened)
         }
 
+        @Test func `opens a held decision at the time Feed created it`() {
+            let created = occurred.addingTimeInterval(-100)
+            let held = [FeedDecision(sessionID: SessionID(sessionID), cwd: cwd, decision: question, createdAt: created)]
+            let opened = RadarEvent.decisionRequested(
+                SessionContext(id: SessionID(sessionID), cwd: cwd),
+                question,
+                stamp: Stamp(seq: stamp.seq, time: created),
+            )
+            #expect(bootstrapEvents(held, stamp: stamp).first == opened)
+        }
+
         @Test func `then closes every other decision`() {
             #expect(bootstrapEvents(listed, stamp: stamp).last == .decisionsListed(requestIDs: ["q1"], stamp: stamp))
         }

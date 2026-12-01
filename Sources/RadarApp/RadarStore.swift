@@ -174,6 +174,10 @@ final class RadarStore {
         Task { await send(cmuxRequests(for: action, on: session)) }
     }
 
+    /// Sends `requests` in order, stopping at the first cmux doesn't accept. A Feed reply's `ok`
+    /// only means cmux took it: cmux 0.64.22 answers `delivered: true` even when Feed has stopped
+    /// waiting, so an answer after the timeout is lost. The countdown (from Feed's `created_at`)
+    /// and the reply margin are what keep answers inside the window.
     private func send(_ requests: [CmuxRequest]) async {
         for request in requests {
             let reply: CmuxReply

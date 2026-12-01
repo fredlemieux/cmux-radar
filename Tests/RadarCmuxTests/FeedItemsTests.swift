@@ -173,6 +173,18 @@ enum FeedItemsTests {
         }
     }
 
+    struct CreatedAt {
+        @Test func `keeps when Feed created the decision`() {
+            let decoded = decodeFeedList(feedList([item("permissionRequest")]))?.first
+            #expect(decoded?.createdAt == Date(timeIntervalSince1970: 1_795_514_400))
+        }
+
+        @Test func `has no creation time when cmux sends an unreadable one`() {
+            let decoded = decodeFeedList(feedList([item("permissionRequest", extra: ["created_at": "yesterday"])]))?.first
+            #expect(decoded?.createdAt == nil)
+        }
+    }
+
     struct Skipped {
         @Test func `telemetry items are skipped`() {
             #expect(decodeFeedList(feedList([item("toolUse", requestID: nil), item("stop", requestID: nil)])) == [])
