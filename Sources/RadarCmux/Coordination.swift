@@ -26,8 +26,9 @@ public enum CmuxConnection: Equatable, Sendable {
 }
 
 /// The socket calls that carry out `action` on `session`, in order; empty when there's nothing
-/// sound to send (no surface to type into, or an answer that doesn't fit the open question). Callers check `isAllowed`
-/// first. Methods and params verified against cmux 0.64.22 (docs/SPEC.md §4).
+/// sound to send (no surface to type into, or an answer that doesn't fit the open question).
+/// Callers check `isAllowed` first. Methods and params verified against cmux 0.64.22
+/// (docs/SPEC.md §4).
 public func cmuxRequests(for action: SessionAction, on session: Session) -> [CmuxRequest] {
     var requests: [CmuxRequest] = []
     switch action {
