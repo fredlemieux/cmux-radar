@@ -47,7 +47,10 @@ public enum SessionState: Equatable, Sendable, CaseIterable {
 
 /// One option of a question the agent asked.
 public struct QuestionOption: Equatable, Sendable {
+    /// cmux's id for the option, unique only within its question (cmux makes up `opt0`, `opt1`…
+    /// when the agent gave none). For telling options apart, never for answering.
     public let id: String
+    /// What a reply sends: cmux's `feed.question.reply` takes the chosen options' labels.
     public let label: String
 
     public init(id: String, label: String) {
@@ -60,10 +63,16 @@ public struct QuestionOption: Equatable, Sendable {
 public struct Question: Equatable, Sendable {
     public let prompt: String
     public let options: [QuestionOption]
+    /// cmux's id for the question (`q0`, `q1`… when the agent gave none).
+    public let id: String
+    /// More than one option may be chosen; a reply joins their labels with `", "`.
+    public let multiSelect: Bool
 
-    public init(prompt: String, options: [QuestionOption]) {
+    public init(prompt: String, options: [QuestionOption], id: String = "", multiSelect: Bool = false) {
         self.prompt = prompt
         self.options = options
+        self.id = id
+        self.multiSelect = multiSelect
     }
 }
 
@@ -94,7 +103,8 @@ public enum PendingDecision: Equatable, Sendable {
 ///
 /// Order comes from `seq`, never the clock: hooks, Feed and notifications stamp times from
 /// different moments, so wall-clock order can disagree with the stream's. Bootstrap snapshots use
-/// the stream position they were read at.
+/// the stream position they were read at. cmux numbers its stream per process: seqs from before
+/// and after a cmux restart don't compare, so a restart rebuilds the state from empty.
 public struct Stamp: Equatable, Sendable {
     public let seq: UInt64
     public let time: Date

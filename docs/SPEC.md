@@ -27,9 +27,9 @@ Everything below was verified against **cmux 0.64.22** (`cmux capabilities`, `cm
 
 | Need | Source | Notes |
 |---|---|---|
-| Live activity | `events.stream` / `cmux events --category agent --category feed --category notification` | NDJSON frames with `seq`, `name`, `workspace_id`, `surface_id`, `payload`. Resumable via `--after <seq>` / cursor file. Replay buffer 4,096 events; `ack.resume.gap` signals a gap. |
+| Live activity | `events.stream` / `cmux events --category agent --category feed --category notification` | NDJSON frames with `seq`, `name`, `workspace_id`, `surface_id`, `payload`. Resumable via `--after <seq>` / cursor file. Replay buffer 4,096 events; `ack.resume.gap` signals a gap. `seq` is per cmux process: every frame carries a `boot_id`, which changes when cmux restarts (`CmuxEventBus`). |
 | Agent lifecycle | `agent.hook.<HookEventName>` events | e.g. `agent.hook.Stop`, `agent.hook.UserPromptSubmit`, `agent.hook.SessionEnd`. Payload has `session_id` (`claude-<uuid>`), `cwd`, `surface_id` (sometimes `null`), `phase` (`received`/`completed`). **Text fields are redacted**; only lengths are included. |
-| Pending decisions | `feed.list { pending_only }`, `feed.item.received` / `feed.item.completed` events | Each item has `id`, `kind`, `status`, `workstream_id` (the session id), `cwd`, `created_at`, and, by kind, `request_id`, `tool_name`, `tool_input` (JSON string), `question_prompt`, `question_options` (`id`, `label`, `description`), `questions`, `text`. So the question and command text comes from `feed.list`, not from `workstream.jsonl`. `request_id` embeds the session id and a millisecond timestamp, so it is unique across sessions. Item kinds seen: `permissionRequest`, `question`, `exitPlan`, `stop`, `userPrompt`, `toolUse`, `toolResult`, `sessionStart`, `sessionEnd`. |
+| Pending decisions | `feed.list { pending_only }`, `feed.item.received` / `feed.item.completed` events | Each item has `id`, `kind`, `status`, `workstream_id` (the session id), `cwd`, `created_at`, and, by kind, `request_id`, `tool_name`, `tool_input` (JSON string), `question_prompt`, `question_options` (`id`, `label`, `description`), `questions` (`id`, `header`, `prompt`, `multi_select`, `options`), `plan` (an `exitPlan` item's whole tool input as JSON text), `text`. So the question and command text comes from `feed.list`, not from `workstream.jsonl`. `request_id` embeds the session id and a millisecond timestamp, so it is unique across sessions. Item kinds seen: `permissionRequest`, `question`, `exitPlan`, `stop`, `userPrompt`, `toolUse`, `toolResult`, `sessionStart`, `sessionEnd`. |
 | Answering decisions | `feed.permission.reply { request_id, mode }` with mode `once`/`always`/`all`/`bypass`/`deny` (no deny message); `feed.question.reply { request_id, selections: [String] }`; `feed.exit_plan.reply { request_id, mode, feedback? }` with mode `ultraplan`/`bypassPermissions`/`autoAccept`/`manual`/`deny` | Verified in cmux source. Feed holds the agent's hook for up to **120 s**; after that the agent falls back to its own in-terminal prompt. |
 | Notifications | `notification.list` | Gives title, subtitle, body, read state, workspace, surface and tab title (the tab title is what we display as the session name). |
 | Terminal I/O | `surface.read_text`, `surface.send_text`, `surface.send_key` | `send_text` pastes without submitting; follow with `send_key enter`. |
@@ -72,10 +72,10 @@ enum PendingDecision {
 | Event | New state |
 |---|---|
 | `agent.hook.UserPromptSubmit`, `agent.hook.PreToolUse`, `feed` `toolUse` | `working` |
-| `feed.item.received` kind `permissionRequest` | `needsPermission` + `pending` |
-| `feed.item.received` kind `question` | `needsAnswer` + `pending` |
-| `feed.item.received` kind `exitPlan` | `needsPlanApproval` + `pending` |
-| `feed.item.resolved` / `feed.item.completed` for the pending `request_id` | back to `working`, `pending = nil` |
+| `agent.hook.PermissionRequest` (phase `received`), text from its `feed.list` item (kind `permissionRequest`) | `needsPermission` + `pending` |
+| `agent.hook.AskUserQuestion` (phase `received`), text from its `feed.list` item (kind `question`) | `needsAnswer` + `pending` |
+| `agent.hook.ExitPlanMode` (phase `received`), text from its `feed.list` item (kind `exitPlan`) | `needsPlanApproval` + `pending` |
+| `feed.item.completed` with `result.status` `resolved`, or `feed.item.resolved`, for the pending `request_id` | back to `working`, `pending = nil` |
 | `agent.hook.Stop` (phase `completed`) | `waiting` |
 | `notification.created` titled "Waiting" for a known surface | `waiting` (fallback when hooks are missing) |
 | `waiting` with no activity for > 2 h (configurable) | `idle` |
@@ -113,9 +113,9 @@ Known v1 limits:
 1. Read `claude-hook-sessions.json` → initial sessions (title, cwd, surface, last message).
 2. `feed.list` → any decisions still pending.
 3. `notification.list` → tab titles and unread waiting flags.
-4. Subscribe to events from the persisted `seq` (`~/Library/Application Support/cmux-radar/events.seq`).
-5. If `ack.resume.gap` is true, redo steps 1–3, then continue.
-6. Persist `seq` only after the event has been reduced.
+4. Subscribe to events from the persisted `seq` (`~/Library/Application Support/cmux-radar/events.seq`), which is stored with the `boot_id` it belongs to.
+5. If `ack.resume.gap` is true, redo steps 1–3, then continue. If the ack's `boot_id` differs from the persisted one, cmux restarted: its `seq` started again at 1, and its `gap` flag only compares the requested `seq` with the new process's range, so it can miss the restart. Start from an empty state and redo steps 1–3, because `seq`s from two boots don't compare.
+6. Persist `seq` and `boot_id` only after the event has been reduced.
 
 ## 4. Actions
 
@@ -123,7 +123,7 @@ Known v1 limits:
 |---|---|---|
 | `reply(text)` | `waiting` or `idle`, and `surfaceID != nil` | Re-check state right before sending. `surface.send_text` then `surface.send_key enter`. Never sends while `working` (the text would land mid-turn). |
 | `allow(.once / .always)`, `deny` | `needsPermission`, pending not expired | `feed.permission.reply { request_id, mode }`. cmux takes no deny message, so `RadarAction.deny`'s `message` is dropped until it does. |
-| `answer(optionIDs)` | `needsAnswer` | `feed.question.reply { request_id, selections }` |
+| `answer(optionIDs)` | `needsAnswer` | `feed.question.reply { request_id, selections }`. `selections` holds one string per question, in order: the chosen options' **labels**, not their ids, joined with `", "` for a multi-select question. cmux writes them into Claude's AskUserQuestion answers by position (`claudeAskUserQuestionInput` in the CLI); its Feed panel and TUI send the same. Option ids are cmux's (`opt0`, `opt1`… per question), so they repeat across questions: `optionIDs` alone can't say which question a choice answers once there are several (tracked for the adapter PR). |
 | `approvePlan(mode)` / `rejectPlan(feedback)` | `needsPlanApproval` | `feed.exit_plan.reply { request_id, mode, feedback? }`; reject is mode `deny` |
 | `jump()` | always | `feed.jump { workstream_id }` (the session id), else focus the surface |
 
@@ -250,7 +250,12 @@ Swift Testing, one behaviour per test, nested `@Suite`s per feature and scenario
 3. Can the menu bar app run unsandboxed (needed for the Unix socket and `~/.cmuxterm`)? Mac App Store distribution would then be out; Homebrew + notarised DMG only.
 4. Should Radar also offer itself as a cmux Dock control (`dock.json`) for users who don't want a menu bar icon?
 5. ~~Are Feed `request_id`s unique across sessions?~~ Resolved: yes, they embed the session id and a timestamp.
-6. Which events mark a permission or question as decided or expired? Hook telemetry arrives as `feed.item.received` then `feed.item.completed`; the decision items still need a live capture before the adapter maps them.
+6. ~~Which events mark a permission or question as decided or expired?~~ Resolved from the cmux 0.64.22 source:
+   - A decision arrives as `agent.hook.PermissionRequest`, `agent.hook.AskUserQuestion` or `agent.hook.ExitPlanMode`. cmux's CLI renames Claude's `PermissionRequest` for the AskUserQuestion and ExitPlanMode tools to the tool's name (`FeedEventClassifier.dedicatedApprovalEvent`), and Feed holds all three (`FeedCoordinator.isBlockingDecisionEvent`).
+   - Every hook phase is published twice, as `agent.hook.<HookEventName>` and `feed.item.<phase>`, with the same payload (`CmuxEventBus.publishWorkstreamEvent`). `received` is published when Feed accepts the hook.
+   - `completed` follows when the user decides or when Feed stops waiting after 120 s. `payload.result.status` says which: `resolved` (with the `decision`) or `timed_out` (`TerminalController+FeedAcknowledgment.swift`, `FeedSocketEncoding.payload`). A timed-out item turns `expired` in `feed.list`, and the agent falls back to its own terminal prompt. Telemetry hooks complete at once with `acknowledged`.
+   - `feed.item.resolved` is published only after a successful socket reply (`feed.permission.reply`, `feed.question.reply`, `feed.exit_plan.reply`), with the request id at `payload.params.request_id` (`CmuxSocketEventMapper.publishResult`). Clicks in cmux's own Feed panel don't produce it, and cmux answers `delivered: true` even when Feed had already stopped waiting, so `feed.item.completed` is the signal to rely on.
+   - Still worth a live capture: committing scrubbed real frames as golden test fixtures. The mapping no longer depends on one.
 
 ## Design references
 
