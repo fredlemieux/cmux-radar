@@ -13,20 +13,20 @@ final class FakeCmuxServer: Sendable {
     /// `connections[i]` is what the i-th connection answers, one string per line.
     init(connections: [[String]]) {
         path = NSTemporaryDirectory() + "radar-\(UUID().uuidString.prefix(8)).sock"
-        listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        listener = descriptor
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
         let length = socklen_t(MemoryLayout<sockaddr_un>.size)
         _ = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, length) }
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, length) }
         }
-        listen(listener, 4)
-        let listener = listener
+        listen(descriptor, 4)
         let requests = requests
         Thread.detachNewThread {
             for lines in connections {
-                serve(listener: listener, lines: lines, requests: requests)
+                serve(listener: descriptor, lines: lines, requests: requests)
             }
         }
     }
