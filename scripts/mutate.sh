@@ -58,7 +58,7 @@ args=(run --skip-coverage --format plain)
 for file in ${files[@]+"${files[@]}"}; do args+=(--files-to-mutate "$file"); done
 
 report="$(mktemp)"
-muter "${args[@]}" | tee "$report" | grep -E 'mutant (killed|survived)|Mutation Score of' || true
+RADAR_SKIP_SNAPSHOTS=1 muter "${args[@]}" | tee "$report" | grep -E 'mutant (killed|survived)|Mutation Score of' || true
 rm -rf -- "$mutated_copy"
 
 score="$(sed -nE 's/.*Mutation Score of Test Suite: ([0-9]+)%.*/\1/p' "$report" | tail -1)"
