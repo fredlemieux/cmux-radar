@@ -19,26 +19,30 @@ final class RadarStore {
     private(set) var now = Date()
     /// The last thing that went wrong with an answer, shown under the popover until the next one.
     private(set) var notice: String?
+    /// When each open decision first appeared (`noteShown`); a card is inert until it is armed.
+    private(set) var shownAt: [String: Date] = [:]
     var drafts: [String: String] = [:]
 
     @ObservationIgnored private let client: any CmuxTransport
     @ObservationIgnored private let home: String
     /// The stream position Feed was last read at; nil until a read succeeds for this cmux boot.
     @ObservationIgnored private var bootstrappedAt: UInt64?
-    /// Sessions with an answer on its way: a second tap waits for it rather than typing twice.
-    @ObservationIgnored private var sending: Set<SessionID> = []
+    /// The last answer sent to each session, until cmux reports back (`isLocked`).
+    @ObservationIgnored private var locks: [SessionID: SendLock] = [:]
+    @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var lastBootID: String?
     @ObservationIgnored private var oldConnection: CmuxConnection?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let log = Logger(subsystem: "cmux-radar", category: "store")
 
-    init(client: any CmuxTransport, home: String) {
+    init(client: any CmuxTransport, home: String, clock: @escaping () -> Date = Date.init) {
         self.client = client
         self.home = home
+        self.clock = clock
     }
 
     var cards: [SessionCardModel] {
-        cardModels(state, now: now, home: home)
+        cardModels(state, now: now, home: home, shownAt: shownAt)
     }
 
     /// Starts reading cmux and ticking the clock. Replays what cmux still holds (from seq 0), so
@@ -53,7 +57,8 @@ final class RadarStore {
         tasks.append(Task { [weak self] in
             while !Task.isCancelled {
                 self?.tick()
-                try? await Task.sleep(for: .seconds(1))
+                // Often enough that a new decision's controls arm soon after `armingDelay`.
+                try? await Task.sleep(for: .milliseconds(250))
             }
         })
     }
@@ -79,12 +84,13 @@ final class RadarStore {
     }
 
     private func tick() {
-        now = Date()
+        now = clock()
         apply(.tick(now))
     }
 
     private func apply(_ event: RadarEvent) {
         state = reduce(state, event)
+        shownAt = noteShown(state, in: shownAt, now: clock())
     }
 
     func handle(_ update: CmuxStreamUpdate) async {
@@ -129,6 +135,8 @@ final class RadarStore {
         if restarted {
             log.notice("cmux restarted: starting over")
             state = RadarState()
+            shownAt = [:]
+            locks = [:]
             bootstrappedAt = nil
         }
         let hasBootstrapped = bootstrappedAt != nil
@@ -159,46 +167,60 @@ final class RadarStore {
         return listed
     }
 
+    /// Reads the decision on the card as the tap lands, before any later event can replace it.
     private func tap(_ intent: CardIntent, on cardID: String) {
-        Task { await perform(intent, on: cardID) }
+        let shown = state.sessions[SessionID(cardID)]?.pending?.requestID
+        Task { await perform(intent, on: cardID, shown: shown) }
     }
 
-    /// Re-checks the action against the session as it is now, then sends it. One answer per
-    /// session at a time: the state only moves on when cmux's event comes back, so a second tap
-    /// would pass the check and type or answer twice.
-    func perform(_ intent: CardIntent, on cardID: String) async {
-        let card = cardRef(cardID)
-        guard let session = state.sessions[card.sessionID],
-              let action = sessionAction(for: intent, on: session, shown: card.requestID)
-        else {
-            notice = "That card changed before the answer was sent."
+    /// Re-checks the action against the session as it is now, then sends it.
+    func perform(_ intent: CardIntent, on cardID: String, shown: String?) async {
+        let now = clock()
+        guard let session = state.sessions[SessionID(cardID)], let action = checkedAction(intent, on: session, shown: shown, at: now) else {
             return
         }
-        guard isAllowed(action, on: session, now: Date()) else {
-            notice = refusalNotice(for: action)
-            return
-        }
-        guard !sending.contains(session.id) else {
-            notice = "Still sending the last answer to this session."
-            return
-        }
-        sending.insert(session.id)
-        defer { sending.remove(session.id) }
         notice = nil
         if case .reply = action, let card = cardModel(session, now: now, home: home, policy: .standard) {
             drafts[draftKey(for: card)] = nil
         }
         if action == .jump {
             openCmux()
+            await send(cmuxRequests(for: action, on: session))
+            return
         }
-        await send(cmuxRequests(for: action, on: session))
+        locks[session.id] = SendLock(since: now, lastSeq: session.lastSeq, requestID: session.pending?.requestID)
+        if await !send(cmuxRequests(for: action, on: session)) {
+            locks[session.id] = nil
+        }
+    }
+
+    /// The action to send, or nil with the reason in `notice`. Jump is never held back.
+    private func checkedAction(_ intent: CardIntent, on session: Session, shown: String?, at now: Date) -> SessionAction? {
+        guard let action = sessionAction(for: intent, on: session, shown: shown) else {
+            notice = "That card changed before the answer was sent."
+            return nil
+        }
+        guard action == .jump || isArmed(session.pending?.requestID, shownAt: shownAt, now: now) else {
+            notice = "A new request just arrived. Check it first."
+            return nil
+        }
+        guard isAllowed(action, on: session, now: now) else {
+            notice = refusalNotice(for: action)
+            return nil
+        }
+        guard action == .jump || !isLocked(locks[session.id], on: session, now: now) else {
+            notice = "Still waiting for cmux to take the last answer to this session."
+            return nil
+        }
+        return action
     }
 
     /// Sends `requests` in order, stopping at the first cmux doesn't accept. A Feed reply's `ok`
     /// only means cmux took it: cmux 0.64.22 answers `delivered: true` even when Feed has stopped
     /// waiting, so an answer after the timeout is lost. The countdown (from Feed's `created_at`)
     /// and the reply margin are what keep answers inside the window.
-    private func send(_ requests: [CmuxRequest]) async {
+    @discardableResult
+    private func send(_ requests: [CmuxRequest]) async -> Bool {
         for request in requests {
             let reply: CmuxReply
             do {
@@ -209,9 +231,10 @@ final class RadarStore {
             if reply != .success {
                 log.error("\(request.method, privacy: .public) failed: \(String(describing: reply), privacy: .public)")
                 notice = "cmux didn't accept \(request.method): \(String(describing: reply))"
-                return
+                return false
             }
         }
+        return true
     }
 }
 

@@ -68,8 +68,18 @@ private func feedList(_ requestIDs: [String]) -> String {
 private let unreadable = #"{"id":"1","ok":false,"error":{"code":"internal_error","message":"busy"}}"#
 
 @MainActor
-private func store(_ transport: FakeTransport) -> RadarStore {
-    RadarStore(client: transport, home: "/home/tester")
+private func store(_ transport: FakeTransport, clock: Clock = Clock()) -> RadarStore {
+    RadarStore(client: transport, home: "/home/tester") { clock.now }
+}
+
+/// The store's clock, moved by hand.
+@MainActor
+private final class Clock {
+    var now = Date(timeIntervalSince1970: 1_795_514_400)
+
+    func advance(_ seconds: TimeInterval) {
+        now = now.addingTimeInterval(seconds)
+    }
 }
 
 @MainActor
@@ -151,49 +161,83 @@ enum RadarStoreTests {
 
     @MainActor
     struct Answering {
-        /// A store whose session holds permission `r1`, and the card on screen that shows it.
+        /// A store whose session holds permission `r1`, the card that shows it, and the clock.
         private struct Shown {
             let radar: RadarStore
             let transport: FakeTransport
-            let card: String
+            let clock: Clock
+            let card = sessionID
+
+            func tap(_ intent: CardIntent) async {
+                await radar.perform(intent, on: card, shown: pendingRequestID(radar))
+            }
         }
 
-        private func shown() async -> Shown {
-            let transport = FakeTransport(replies: ["feed.list": [feedList(["r1"])]])
-            let radar = store(transport)
+        /// `r1` has been on screen for `seconds` when the test taps.
+        private func shown(for seconds: TimeInterval = 1, feed: [String] = [feedList(["r1"])]) async -> Shown {
+            let transport = FakeTransport(replies: ["feed.list": feed])
+            let clock = Clock()
+            let radar = store(transport, clock: clock)
             await radar.handle(ack(boot: "b1", nextSeq: 10))
-            return Shown(radar: radar, transport: transport, card: radar.cards.first?.id ?? "")
+            clock.advance(seconds)
+            return Shown(radar: radar, transport: transport, clock: clock)
         }
 
         @Test func `allows the request the card showed`() async {
             let shown = await shown()
-            await shown.radar.perform(.allow, on: shown.card)
+            await shown.tap(.allow)
             #expect(shown.transport.count("feed.permission.reply") == 1)
         }
 
+        @Test func `sends nothing for a request that only just appeared`() async {
+            let shown = await shown(for: 0.2)
+            await shown.tap(.allow)
+            #expect(shown.transport.count("feed.permission.reply") == 0)
+        }
+
         @Test func `sends nothing when another request replaced the one shown`() async {
-            let transport = FakeTransport(replies: ["feed.list": [feedList(["r1"]), feedList(["r2"])]])
-            let radar = store(transport)
-            await radar.handle(ack(boot: "b1", nextSeq: 10))
-            let card = radar.cards.first?.id ?? ""
-            await radar.handle(permissionRequested(seq: 12, requestID: "r2"))
-            await radar.perform(.allow, on: card)
-            #expect(transport.count("feed.permission.reply") == 0)
+            let shown = await shown(feed: [feedList(["r1"]), feedList(["r2"])])
+            await shown.radar.handle(permissionRequested(seq: 12, requestID: "r2"))
+            await shown.radar.perform(.allow, on: shown.card, shown: "r1")
+            #expect(shown.transport.count("feed.permission.reply") == 0)
         }
 
         @Test func `sends a double tap once`() async {
             let shown = await shown()
-            async let first: Void = shown.radar.perform(.allow, on: shown.card)
-            async let second: Void = shown.radar.perform(.allow, on: shown.card)
+            async let first: Void = shown.tap(.allow)
+            async let second: Void = shown.tap(.allow)
             _ = await (first, second)
             #expect(shown.transport.count("feed.permission.reply") == 1)
         }
 
-        @Test func `answers again once the last answer has gone`() async {
+        @Test func `holds a second answer until cmux reports on the session`() async {
             let shown = await shown()
-            await shown.radar.perform(.allow, on: shown.card)
-            await shown.radar.perform(.deny, on: shown.card)
+            await shown.tap(.allow)
+            await shown.tap(.deny)
+            #expect(shown.transport.count("feed.permission.reply") == 1)
+        }
+
+        @Test func `answers again once cmux reports on the session`() async {
+            let shown = await shown()
+            await shown.tap(.allow)
+            await shown.radar.handle(permissionRequested(seq: 12, requestID: "r1"))
+            await shown.tap(.deny)
             #expect(shown.transport.count("feed.permission.reply") == 2)
+        }
+
+        @Test func `answers again once the lock times out`() async {
+            let shown = await shown()
+            await shown.tap(.allow)
+            shown.clock.advance(6)
+            await shown.tap(.deny)
+            #expect(shown.transport.count("feed.permission.reply") == 2)
+        }
+
+        @Test func `jumps while an answer is in flight`() async {
+            let shown = await shown()
+            await shown.tap(.allow)
+            await shown.tap(.jump)
+            #expect(shown.transport.count("feed.jump") == 1)
         }
     }
 }

@@ -15,29 +15,6 @@ nonisolated enum CardIntent: Equatable, Sendable {
     case jump
 }
 
-/// The card a tap came from: its session, and the decision it showed (nil when it showed none).
-nonisolated struct CardRef: Equatable {
-    let sessionID: SessionID
-    let requestID: String?
-}
-
-/// Separates the session id from the request id in a card id; neither ever contains it.
-private nonisolated let cardIDSeparator = "\u{1E}"
-
-/// A card's id names the decision it shows, so a tap can be checked against the decision that is
-/// open when it lands, and a card for a new decision is a new card.
-nonisolated func cardID(for session: Session) -> String {
-    guard let requestID = session.pending?.requestID else {
-        return session.id.rawValue
-    }
-    return session.id.rawValue + cardIDSeparator + requestID
-}
-
-nonisolated func cardRef(_ cardID: String) -> CardRef {
-    let parts = cardID.components(separatedBy: cardIDSeparator)
-    return CardRef(sessionID: SessionID(parts[0]), requestID: parts.count > 1 ? parts[1] : nil)
-}
-
 /// The action an intent asks for on `session`, or nil when the card no longer matches it: the
 /// decision open now isn't the one the card showed (`shown`), or the decision has closed. Jump
 /// is always fine.
@@ -117,22 +94,36 @@ nonisolated func refuse(_ pending: PendingDecision?) -> SessionAction? {
 }
 
 /// Every session that isn't ended, as a card. The list sorts them by urgency itself.
-nonisolated func cardModels(_ state: RadarState, now: Date, home: String, policy: Policy = .standard) -> [SessionCardModel] {
+nonisolated func cardModels(
+    _ state: RadarState,
+    now: Date,
+    home: String,
+    policy: Policy = .standard,
+    shownAt: [String: Date] = [:],
+) -> [SessionCardModel] {
     var cards: [SessionCardModel] = []
     for session in state.sessions.values {
-        if let card = cardModel(session, now: now, home: home, policy: policy) {
+        if let card = cardModel(session, now: now, home: home, policy: policy, shownAt: shownAt) {
             cards.append(card)
         }
     }
     return cards
 }
 
-nonisolated func cardModel(_ session: Session, now: Date, home: String, policy: Policy) -> SessionCardModel? {
+/// A card's id is its session's, so focus and the Radar skin's blip stay put when a decision
+/// opens; the decision a tap acts on is read when the tap lands (`RadarStore.tap`).
+nonisolated func cardModel(
+    _ session: Session,
+    now: Date,
+    home: String,
+    policy: Policy,
+    shownAt: [String: Date] = [:],
+) -> SessionCardModel? {
     guard let status = cardStatus(session.state) else {
         return nil
     }
     return SessionCardModel(
-        id: cardID(for: session),
+        id: session.id.rawValue,
         name: session.title,
         location: displayPath(session.cwd, home: home),
         age: ageText(from: session.updatedAt, to: now),
@@ -142,6 +133,7 @@ nonisolated func cardModel(_ session: Session, now: Date, home: String, policy: 
         replies: replies(for: session),
         permission: permission(for: session, now: now, policy: policy),
         canReply: canReply(session, now: now, policy: policy),
+        armed: isArmed(session.pending?.requestID, shownAt: shownAt, now: now),
     )
 }
 

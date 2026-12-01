@@ -132,26 +132,20 @@ enum CardMappingTests {
     }
 
     struct CardIDs {
-        @Test func `is the session id when nothing is pending`() {
-            #expect(cardID(for: session()) == "claude-11111111-2222-3333-4444-555555555555")
+        @Test func `is the session id, with or without a decision`() {
+            #expect(card(session(.needsPermission, pending: permission))?.id == id.rawValue)
         }
 
-        @Test func `names the decision the card shows`() {
-            #expect(cardRef(cardID(for: session(.needsPermission, pending: permission))) == CardRef(sessionID: id, requestID: "r1"))
-        }
-
-        @Test func `reads back a card without a decision`() {
-            #expect(cardRef(cardID(for: session())) == CardRef(sessionID: id, requestID: nil))
-        }
-
-        @Test func `changes when another decision opens`() {
-            let replaced = session(.needsPermission, pending: .permission(requestID: "r2", tool: "Bash", input: "ls"))
-            #expect(cardID(for: replaced) != cardID(for: session(.needsPermission, pending: permission)))
-        }
-
-        @Test func `is the card model's id`() {
+        @Test func `is armed once its decision has been shown long enough`() {
             let shown = session(.needsPermission, pending: permission)
-            #expect(card(shown)?.id == cardID(for: shown))
+            let model = cardModel(shown, now: start.addingTimeInterval(1), home: home, policy: .standard, shownAt: ["r1": start])
+            #expect(model?.armed == true)
+        }
+
+        @Test func `isn't armed while its decision is new`() {
+            let shown = session(.needsPermission, pending: permission)
+            let model = cardModel(shown, now: start.addingTimeInterval(0.2), home: home, policy: .standard, shownAt: ["r1": start])
+            #expect(model?.armed == false)
         }
     }
 
