@@ -139,17 +139,22 @@ public func bootstrapSeq(nextSeq: UInt64) -> UInt64 {
     nextSeq > 0 ? nextSeq - 1 : 0
 }
 
-/// cmux restarted when the stream's next position is at or behind events Radar already applied.
-/// Its sequence numbers start again, so every new event would look stale: start over.
-public func cmuxRestarted(_ state: RadarState, nextSeq: UInt64) -> Bool {
+/// cmux restarted: the ack carries a different boot id than the last one seen, or (without boot
+/// ids) the stream's next position is at or behind events Radar already applied. cmux numbers its
+/// stream per process, so every new event would look stale: start over.
+public func cmuxRestarted(_ state: RadarState, nextSeq: UInt64, bootID: String?, lastBootID: String?) -> Bool {
+    if let bootID, let lastBootID {
+        return bootID != lastBootID
+    }
     for session in state.sessions.values where session.lastSeq >= nextSeq {
         return true
     }
     return false
 }
 
-/// Feed is read on the first ack (anything already pending) and after a gap (decisions may have
-/// opened or closed unseen). A clean resume replays what was missed, so it needs no read.
-public func needsBootstrap(gap: Bool, hasBootstrapped: Bool) -> Bool {
-    gap || !hasBootstrapped
+/// Feed is read on the first ack (anything already pending), after a gap and after a cmux
+/// restart (decisions may have opened or closed unseen). A clean resume replays what was missed,
+/// so it needs no read.
+public func needsBootstrap(gap: Bool, restarted: Bool, hasBootstrapped: Bool) -> Bool {
+    gap || restarted || !hasBootstrapped
 }

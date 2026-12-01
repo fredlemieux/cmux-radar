@@ -149,27 +149,43 @@ enum CoordinationTests {
         }
 
         @Test func `reads Feed on the first ack`() {
-            #expect(needsBootstrap(gap: false, hasBootstrapped: false))
+            #expect(needsBootstrap(gap: false, restarted: false, hasBootstrapped: false))
         }
 
         @Test func `reads Feed after a gap`() {
-            #expect(needsBootstrap(gap: true, hasBootstrapped: true))
+            #expect(needsBootstrap(gap: true, restarted: false, hasBootstrapped: true))
         }
 
         @Test func `skips Feed on a clean resume`() {
-            #expect(!needsBootstrap(gap: false, hasBootstrapped: true))
+            #expect(!needsBootstrap(gap: false, restarted: false, hasBootstrapped: true))
+        }
+
+        @Test func `reads Feed after cmux restarted`() {
+            #expect(needsBootstrap(gap: false, restarted: true, hasBootstrapped: true))
         }
     }
 
     struct Restarts {
         let state = RadarState(sessions: [SessionID(sessionID): session()])
 
-        @Test func `spots a stream that went back to a position already applied`() {
-            #expect(cmuxRestarted(state, nextSeq: 9))
+        @Test func `spots a new boot id`() {
+            #expect(cmuxRestarted(state, nextSeq: 10, bootID: "boot-2", lastBootID: "boot-1"))
         }
 
-        @Test func `continues a stream that moved on`() {
-            #expect(!cmuxRestarted(state, nextSeq: 10))
+        @Test func `continues the same boot even at an older position`() {
+            #expect(!cmuxRestarted(state, nextSeq: 9, bootID: "boot-1", lastBootID: "boot-1"))
+        }
+
+        @Test func `without boot ids, spots a stream that went back to a position already applied`() {
+            #expect(cmuxRestarted(state, nextSeq: 9, bootID: nil, lastBootID: nil))
+        }
+
+        @Test func `on the first ack, spots a stream behind the state by position`() {
+            #expect(cmuxRestarted(state, nextSeq: 9, bootID: "boot-1", lastBootID: nil))
+        }
+
+        @Test func `without boot ids, continues a stream that moved on`() {
+            #expect(!cmuxRestarted(state, nextSeq: 10, bootID: nil, lastBootID: nil))
         }
     }
 

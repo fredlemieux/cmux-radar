@@ -24,6 +24,7 @@ final class RadarStore {
     @ObservationIgnored private let client: CmuxClient
     @ObservationIgnored private let home: String
     @ObservationIgnored private var hasBootstrapped = false
+    @ObservationIgnored private var lastBootID: String?
     @ObservationIgnored private var oldConnection: CmuxConnection?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let log = Logger(subsystem: "cmux-radar", category: "store")
@@ -99,8 +100,8 @@ final class RadarStore {
             apply(event)
         case let .decisionPending(context, requestID, _, stamp):
             await lookUp(context, requestID: requestID, stamp: stamp)
-        case let .resumed(gap, nextSeq):
-            await resumed(gap: gap, nextSeq: nextSeq)
+        case let .resumed(gap, nextSeq, bootID):
+            await resumed(gap: gap, nextSeq: nextSeq, bootID: bootID)
         case .ignored:
             break
         }
@@ -114,12 +115,16 @@ final class RadarStore {
         }
     }
 
-    private func resumed(gap: Bool, nextSeq: UInt64) async {
+    /// A restart (new boot id) is handled like a gap, after starting from an empty state.
+    private func resumed(gap: Bool, nextSeq: UInt64, bootID: String?) async {
         connection = .connected
-        if cmuxRestarted(state, nextSeq: nextSeq) {
+        let restarted = cmuxRestarted(state, nextSeq: nextSeq, bootID: bootID, lastBootID: lastBootID)
+        lastBootID = bootID ?? lastBootID
+        if restarted {
+            log.notice("cmux restarted: starting over")
             state = RadarState()
         }
-        guard needsBootstrap(gap: gap, hasBootstrapped: hasBootstrapped), let listed = await feedList() else {
+        guard needsBootstrap(gap: gap, restarted: restarted, hasBootstrapped: hasBootstrapped), let listed = await feedList() else {
             return
         }
         hasBootstrapped = true
