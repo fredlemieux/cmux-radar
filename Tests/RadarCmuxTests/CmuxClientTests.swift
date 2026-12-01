@@ -50,6 +50,15 @@ enum CmuxClientTests {
             #expect(reply == "{}")
         }
 
+        @Test func `skips a candidate that isn't a socket`() async throws {
+            let server = FakeCmuxServer(connections: [["{}"]])
+            let notASocket = NSTemporaryDirectory() + "radar-\(UUID().uuidString.prefix(8)).txt"
+            FileManager.default.createFile(atPath: notASocket, contents: Data())
+            defer { try? FileManager.default.removeItem(atPath: notASocket) }
+            let reply = try await CmuxClient(socketPaths: { [notASocket, server.path] }).call(feedListRequest())
+            #expect(reply == "{}")
+        }
+
         @Test func `throws when nothing listens`() async {
             await #expect(throws: CmuxSocketError.self) {
                 try await CmuxClient(socketPath: NSTemporaryDirectory() + "radar-missing.sock").call(feedListRequest())

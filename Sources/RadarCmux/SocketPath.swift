@@ -1,3 +1,4 @@
+internal import Darwin
 internal import Foundation
 
 /// The files the running cmux writes its socket path to, most current first (cmux 0.64.22,
@@ -13,9 +14,10 @@ public func socketMarkerPaths(home: String) -> [String] {
 
 /// Where to try connecting, in order, like the cmux CLI's resolver for the stable app
 /// (`CLISocketPathResolver`): `CMUX_SOCKET_PATH` alone when set; otherwise the stable default
-/// socket, each path the marker files name, then the user-scoped socket cmux falls back to when
-/// the default is taken. The caller connects to the first that accepts, so a stale marker or
-/// socket file is skipped. Resolve it again for every connection: cmux may move.
+/// socket, each path the marker files name, then cmux's fallbacks (`/tmp/cmux.sock`, the
+/// user-scoped socket and its `/tmp` twin). The caller connects to the first that is a socket
+/// owned by this user and accepts, so a stale marker, a stale file or a socket another user
+/// planted in `/tmp` is skipped. Resolve it again for every connection: cmux may move.
 ///
 /// - Parameter markerContents: the contents of `socketMarkerPaths(home:)`, in order; nil for a
 ///   file that couldn't be read.
@@ -23,17 +25,31 @@ public func socketCandidates(environment: [String: String], markerContents: [Str
     if let fromEnvironment = nonEmpty(environment["CMUX_SOCKET_PATH"]) {
         return [fromEnvironment]
     }
-    var paths = ["\(home)/.local/state/cmux/cmux.sock"]
-    for contents in markerContents {
-        if let path = nonEmpty(contents), !paths.contains(path) {
-            paths.append(path)
-        }
-    }
-    let userScoped = "\(home)/.local/state/cmux/cmux-\(userID).sock"
-    if !paths.contains(userScoped) {
-        paths.append(userScoped)
+    var paths: [String] = []
+    let fallbacks = ["/tmp/cmux.sock", "\(home)/.local/state/cmux/cmux-\(userID).sock", "/tmp/cmux-\(userID).sock"]
+    for path in ["\(home)/.local/state/cmux/cmux.sock"] + markerContents.compactMap(nonEmpty) + fallbacks where !paths.contains(path) {
+        paths.append(path)
     }
     return paths
+}
+
+/// cmux's CLI only connects to a socket file the current user owns (`isOwnedSocketFile`).
+func isOwnedSocket(mode: mode_t, owner: uid_t, user: uid_t) -> Bool {
+    mode & S_IFMT == S_IFSOCK && owner == user
+}
+
+/// Why one candidate couldn't be used.
+struct ConnectFailure: Equatable {
+    let path: String
+    let code: Int32
+    let reason: String
+}
+
+/// The failure worth showing: the first that isn't a missing file (a refused connection, a
+/// socket someone else owns, a permission problem), else the first.
+func mostInformative(_ failures: [ConnectFailure]) -> String {
+    let chosen = failures.first { $0.code != ENOENT } ?? failures.first
+    return chosen.map { "\($0.path): \($0.reason)" } ?? "No cmux socket to connect to"
 }
 
 func nonEmpty(_ text: String?) -> String? {
