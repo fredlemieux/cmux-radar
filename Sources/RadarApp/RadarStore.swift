@@ -134,13 +134,21 @@ final class RadarStore {
         }
     }
 
+    /// Feed's open decisions, or nil when they couldn't be read. Nil never closes anything: an
+    /// empty list would tell the reducer Feed holds nothing.
     private func feedList() async -> [FeedDecision]? {
+        let line: String
         do {
-            return try await decodeFeedListReply(client.call(feedListRequest()))
+            line = try await client.call(feedListRequest())
         } catch {
-            log.error("feed.list failed: \(String(describing: error), privacy: .public)")
+            log.error("feed.list failed, keeping open decisions: \(String(describing: error), privacy: .public)")
             return nil
         }
+        let listed = decodeFeedListReply(line)
+        if listed == nil {
+            log.error("feed.list unreadable, keeping open decisions: \(String(describing: decodeReply(line)), privacy: .public)")
+        }
+        return listed
     }
 
     /// Re-checks the action against the session as it is now, then sends it.

@@ -38,13 +38,17 @@ enum ReplyTests {
 
     struct FeedListReply {
         @Test func `decodes the decisions in the result`() {
-            let item = #"{"kind":"permissionRequest","workstream_id":"claude-1","cwd":"/work","request_id":"r1","tool_name":"Bash"}"#
+            let item = #"{"kind":"permissionRequest","status":"pending","workstream_id":"claude-1","cwd":"/work","request_id":"r1"}"#
             let decisions = decodeFeedListReply(#"{"id":"1","ok":true,"result":{"items":[\#(item)]}}"#)
             #expect(decisions?.map(\.decision.requestID) == ["r1"])
         }
 
         @Test func `is empty when Feed holds nothing`() {
             #expect(decodeFeedListReply(#"{"id":"1","ok":true,"result":{"items":[]}}"#) == [])
+        }
+
+        @Test func `is nil for a result that isn't a Feed list`() {
+            #expect(decodeFeedListReply(#"{"id":"1","ok":true,"result":{}}"#) == nil)
         }
 
         @Test func `is nil for a refusal`() {
