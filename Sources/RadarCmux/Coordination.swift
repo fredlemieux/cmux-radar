@@ -37,8 +37,8 @@ public func cmuxRequests(for action: SessionAction, on session: Session) -> [Cmu
         requests = [permissionReply(requestID, mode: scope == .always ? "always" : "once")]
     case let .deny(_, requestID):
         requests = [permissionReply(requestID, mode: "deny")]
-    case let .answer(optionIDs, requestID):
-        requests = [questionReply(requestID, selections: labels(of: optionIDs, in: session.pending))]
+    case let .answer(choices, requestID):
+        requests = [questionReply(requestID, selections: selections(choices, in: session.pending))]
     case let .approvePlan(requestID):
         requests = [planReply(requestID, mode: "manual", feedback: nil)]
     case let .rejectPlan(feedback, requestID):
@@ -96,16 +96,28 @@ func planReply(_ requestID: String, mode: String, feedback: String?) -> CmuxRequ
     return CmuxRequest(method: "feed.exit_plan.reply", params: params)
 }
 
-/// cmux answers a question with option labels, not ids. An id the question doesn't list is sent
-/// as is.
-func labels(of optionIDs: [String], in decision: PendingDecision?) -> [String] {
-    var byID: [String: String] = [:]
-    if case let .question(_, questions)? = decision {
-        for option in questions.flatMap(\.options) {
-            byID[option.id] = option.label
-        }
+/// One answer per question, by position: cmux pairs `selections[i]` with question `i`. An answer
+/// is the chosen options' labels in the question's order, joined with ", " for a multi-select
+/// question, as cmux's own Feed panel does. Option ids repeat across questions, so each choice is
+/// looked up in its own question only; an id that question doesn't list is dropped. Questions
+/// past the last choice get no answer.
+func selections(_ choices: [[String]], in decision: PendingDecision?) -> [String] {
+    guard case let .question(_, questions)? = decision else {
+        return []
     }
-    return optionIDs.map { byID[$0] ?? $0 }
+    var answers: [String] = []
+    for (question, chosen) in zip(questions, choices) {
+        answers.append(answer(chosen, to: question))
+    }
+    return answers
+}
+
+func answer(_ chosen: [String], to question: Question) -> String {
+    var labels: [String] = []
+    for option in question.options where chosen.contains(option.id) {
+        labels.append(option.label)
+    }
+    return labels.joined(separator: ", ")
 }
 
 /// The decision a pending signal names, built from Feed's copy of it (the stream redacts the

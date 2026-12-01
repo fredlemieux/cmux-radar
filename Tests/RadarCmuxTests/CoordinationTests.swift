@@ -65,16 +65,54 @@ enum CoordinationTests {
     }
 
     struct Questions {
+        /// Two questions with the same option ids, as cmux makes up when the agent gives none.
+        let twoQuestions = PendingDecision.question(requestID: "q2", questions: [
+            Question(
+                prompt: "Database?",
+                options: [QuestionOption(id: "opt0", label: "Postgres"), QuestionOption(id: "opt1", label: "SQLite")],
+            ),
+            Question(
+                prompt: "Extras?",
+                options: [QuestionOption(id: "opt0", label: "Cache"), QuestionOption(id: "opt1", label: "Queue")],
+                multiSelect: true,
+            ),
+        ])
+
         @Test func `answers with the option's label`() {
-            #expect(requests(.answer(optionIDs: ["b"], requestID: "q1"), on: session(pending: question)) == [CmuxRequest(
+            #expect(requests(.answer(choices: [["b"]], requestID: "q1"), on: session(pending: question)) == [CmuxRequest(
                 method: "feed.question.reply",
                 params: ["request_id": .string("q1"), "selections": .strings(["Beta"])],
             )])
         }
 
-        @Test func `sends an unknown option id as is`() {
-            let sent = requests(.answer(optionIDs: ["zzz"], requestID: "q1"), on: session(pending: question))
-            #expect(sent.first?.params["selections"] == .strings(["zzz"]))
+        @Test func `answers each question with its own option's label`() {
+            let sent = requests(.answer(choices: [["opt1"], ["opt0"]], requestID: "q2"), on: session(pending: twoQuestions))
+            #expect(sent.first?.params["selections"] == .strings(["SQLite", "Cache"]))
+        }
+
+        @Test func `joins a multi-select answer in the question's order`() {
+            let sent = requests(.answer(choices: [["opt0"], ["opt1", "opt0"]], requestID: "q2"), on: session(pending: twoQuestions))
+            #expect(sent.first?.params["selections"] == .strings(["Postgres", "Cache, Queue"]))
+        }
+
+        @Test func `leaves questions past the last choice unanswered`() {
+            let sent = requests(.answer(choices: [["opt1"]], requestID: "q2"), on: session(pending: twoQuestions))
+            #expect(sent.first?.params["selections"] == .strings(["SQLite"]))
+        }
+
+        @Test func `drops an option id the question doesn't list`() {
+            let sent = requests(.answer(choices: [["zzz"]], requestID: "q1"), on: session(pending: question))
+            #expect(sent.first?.params["selections"] == .strings([""]))
+        }
+
+        @Test func `ignores choices beyond the questions`() {
+            let sent = requests(.answer(choices: [["a"], ["b"]], requestID: "q1"), on: session(pending: question))
+            #expect(sent.first?.params["selections"] == .strings(["Alpha"]))
+        }
+
+        @Test func `sends no selections when the open decision isn't a question`() {
+            let sent = requests(.answer(choices: [["a"]], requestID: "q1"))
+            #expect(sent.first?.params["selections"] == .strings([]))
         }
     }
 

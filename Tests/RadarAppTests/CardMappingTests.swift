@@ -20,6 +20,11 @@ private let question = PendingDecision.question(
     ],
 )
 
+private let twoQuestions = PendingDecision.question(requestID: "q2", questions: [
+    Question(prompt: "Database?", options: [QuestionOption(id: "opt0", label: "Postgres")]),
+    Question(prompt: "Cache?", options: [QuestionOption(id: "opt0", label: "Redis")]),
+])
+
 private func session(_ state: SessionState = .waiting, pending: PendingDecision? = nil, surface: String? = "S1") -> Session {
     var session = Session(
         context: SessionContext(id: id, cwd: "\(home)/code/api", workspaceID: "W1", surfaceID: surface),
@@ -43,7 +48,7 @@ enum CardMappingTests {
 
         @Test func `a chip on an open question answers it with that option`() {
             let action = sessionAction(for: .pick(2), on: session(.needsAnswer, pending: question))
-            #expect(action == .answer(optionIDs: ["b"], requestID: "q1"))
+            #expect(action == .answer(choices: [["b"]], requestID: "q1"))
         }
 
         @Test func `a chip without a question types its number`() {
@@ -52,6 +57,10 @@ enum CardMappingTests {
 
         @Test func `a chip past the question's options types its number`() {
             #expect(sessionAction(for: .pick(3), on: session(.needsAnswer, pending: question)) == .reply("3"))
+        }
+
+        @Test func `a chip on several questions types its number instead of answering one`() {
+            #expect(sessionAction(for: .pick(1), on: session(.needsAnswer, pending: twoQuestions)) == .reply("1"))
         }
 
         @Test func `allow grants the permission once`() {
@@ -159,6 +168,14 @@ enum CardMappingTests {
 
         @Test func `can answer an open question`() {
             #expect(card(session(.needsAnswer, pending: question))?.canReply == true)
+        }
+
+        @Test func `offers no chips for several questions`() {
+            #expect(card(session(.needsAnswer, pending: twoQuestions))?.replies == [])
+        }
+
+        @Test func `can't answer several questions from the card`() {
+            #expect(card(session(.needsAnswer, pending: twoQuestions))?.canReply == false)
         }
 
         @Test func `can't answer an expired question`() {

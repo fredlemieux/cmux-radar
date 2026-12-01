@@ -36,13 +36,21 @@ nonisolated func sessionAction(for intent: CardIntent, on session: Session) -> S
     return action
 }
 
-/// A chip answers the open question with that option; otherwise it types its number, the way the
-/// agent's own numbered list asks to be answered.
+/// A chip answers a single open question with that option; otherwise it types its number, the
+/// way the agent's own numbered list asks to be answered.
 nonisolated func pick(_ number: Int, on session: Session) -> SessionAction {
-    if case let .question(requestID, questions)? = session.pending, let option = option(number, in: questions) {
-        return .answer(optionIDs: [option.id], requestID: requestID)
+    if case let .question(requestID, questions)? = session.pending, answersWithChips(questions),
+       let option = option(number, in: questions)
+    {
+        return .answer(choices: [[option.id]], requestID: requestID)
     }
     return .reply(String(number))
+}
+
+/// One chip can answer only a decision with one question. Several questions need an answer each,
+/// which the card can't collect yet: those are answered in the terminal (Jump).
+nonisolated func answersWithChips(_ questions: [Question]) -> Bool {
+    questions.count == 1
 }
 
 /// Option `number` (from 1) of the first question.
@@ -176,7 +184,7 @@ nonisolated func questionText(_ pending: PendingDecision?) -> String? {
 nonisolated func replies(for session: Session) -> [ReplyOption] {
     var options: [ReplyOption] = []
     if case let .question(_, questions)? = session.pending {
-        for (offset, option) in (questions.first?.options ?? []).enumerated() {
+        for (offset, option) in (answersWithChips(questions) ? questions[0].options : []).enumerated() {
             options.append(ReplyOption(index: offset + 1, label: option.label))
         }
         return options
@@ -212,11 +220,11 @@ nonisolated func timeLeft(_ session: Session, now: Date, policy: Policy) -> Stri
     return "\(remaining / 60):\(String(format: "%02d", remaining % 60)) left"
 }
 
-/// Chips answer an open question until it expires; free text needs a session between turns
-/// with a surface to type into.
+/// Chips answer a single open question until it expires; free text needs a session between
+/// turns with a surface to type into.
 nonisolated func canReply(_ session: Session, now: Date, policy: Policy) -> Bool {
-    if case .question? = session.pending {
-        return !isPendingExpired(session, now: now, policy: policy)
+    if case let .question(_, questions)? = session.pending {
+        return answersWithChips(questions) && !isPendingExpired(session, now: now, policy: policy)
     }
     return isAllowed(.reply(""), on: session, now: now, policy: policy)
 }
