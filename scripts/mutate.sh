@@ -63,7 +63,9 @@ rm -rf -- "$mutated_copy"
 
 score="$(sed -nE 's/.*Mutation Score of Test Suite: ([0-9]+)%.*/\1/p' "$report" | tail -1)"
 if [[ -z "$score" ]]; then
-  echo "✗ Muter produced no score — see the output above." >&2
+  # Only mutant lines are echoed above, so show the end of Muter's own output to say why.
+  tail -n 60 "$report" >&2
+  echo "✗ Muter produced no score; its last output is above." >&2
   exit 1
 fi
 if (( score < threshold )); then
