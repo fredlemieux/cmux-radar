@@ -153,7 +153,10 @@ final class RadarStore {
 
     /// Re-checks the action against the session as it is now, then sends it.
     private func perform(_ intent: CardIntent, on cardID: String) {
-        guard let session = state.sessions[SessionID(cardID)], let action = sessionAction(for: intent, on: session) else {
+        let card = cardRef(cardID)
+        guard let session = state.sessions[card.sessionID],
+              let action = sessionAction(for: intent, on: session, shown: card.requestID)
+        else {
             notice = "That card changed before the answer was sent."
             return
         }

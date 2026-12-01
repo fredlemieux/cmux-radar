@@ -15,9 +15,36 @@ nonisolated enum CardIntent: Equatable, Sendable {
     case jump
 }
 
-/// The action an intent asks for on `session`, or nil when the card no longer matches it (for
-/// example Allow after the decision closed).
-nonisolated func sessionAction(for intent: CardIntent, on session: Session) -> SessionAction? {
+/// The card a tap came from: its session, and the decision it showed (nil when it showed none).
+nonisolated struct CardRef: Equatable {
+    let sessionID: SessionID
+    let requestID: String?
+}
+
+/// Separates the session id from the request id in a card id; neither ever contains it.
+private nonisolated let cardIDSeparator = "\u{1E}"
+
+/// A card's id names the decision it shows, so a tap can be checked against the decision that is
+/// open when it lands, and a card for a new decision is a new card.
+nonisolated func cardID(for session: Session) -> String {
+    guard let requestID = session.pending?.requestID else {
+        return session.id.rawValue
+    }
+    return session.id.rawValue + cardIDSeparator + requestID
+}
+
+nonisolated func cardRef(_ cardID: String) -> CardRef {
+    let parts = cardID.components(separatedBy: cardIDSeparator)
+    return CardRef(sessionID: SessionID(parts[0]), requestID: parts.count > 1 ? parts[1] : nil)
+}
+
+/// The action an intent asks for on `session`, or nil when the card no longer matches it: the
+/// decision open now isn't the one the card showed (`shown`), or the decision has closed. Jump
+/// is always fine.
+nonisolated func sessionAction(for intent: CardIntent, on session: Session, shown requestID: String?) -> SessionAction? {
+    guard intent == .jump || session.pending?.requestID == requestID else {
+        return nil
+    }
     var action = SessionAction?.none
     switch intent {
     case let .reply(text):
@@ -36,15 +63,17 @@ nonisolated func sessionAction(for intent: CardIntent, on session: Session) -> S
     return action
 }
 
-/// A chip answers a single open question with that option; otherwise it types its number, the
-/// way the agent's own numbered list asks to be answered.
-nonisolated func pick(_ number: Int, on session: Session) -> SessionAction {
-    if case let .question(requestID, questions)? = session.pending, answersWithChips(questions),
-       let option = option(number, in: questions)
-    {
+/// A chip answers a single open question with that option. Without a question it types its
+/// number, the way the agent's own numbered list asks to be answered. A chip a question doesn't
+/// have (or one of several questions) does nothing.
+nonisolated func pick(_ number: Int, on session: Session) -> SessionAction? {
+    guard case let .question(requestID, questions)? = session.pending else {
+        return .reply(String(number))
+    }
+    if answersWithChips(questions), let option = option(number, in: questions) {
         return .answer(choices: [[option.id]], requestID: requestID)
     }
-    return .reply(String(number))
+    return nil
 }
 
 /// One chip can answer only a decision with one question. Several questions need an answer each,
@@ -103,7 +132,7 @@ nonisolated func cardModel(_ session: Session, now: Date, home: String, policy: 
         return nil
     }
     return SessionCardModel(
-        id: session.id.rawValue,
+        id: cardID(for: session),
         name: session.title,
         location: displayPath(session.cwd, home: home),
         age: ageText(from: session.updatedAt, to: now),

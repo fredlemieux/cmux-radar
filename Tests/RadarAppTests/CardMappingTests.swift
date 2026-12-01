@@ -36,6 +36,11 @@ private func session(_ state: SessionState = .waiting, pending: PendingDecision?
     return session
 }
 
+/// What a tap does on a card that shows the session's current decision.
+private func act(_ intent: CardIntent, _ session: Session) -> SessionAction? {
+    sessionAction(for: intent, on: session, shown: session.pending?.requestID)
+}
+
 private func card(_ session: Session, at seconds: TimeInterval = 0) -> SessionCardModel? {
     cardModel(session, now: start.addingTimeInterval(seconds), home: home, policy: .standard)
 }
@@ -43,61 +48,110 @@ private func card(_ session: Session, at seconds: TimeInterval = 0) -> SessionCa
 enum CardMappingTests {
     struct Intents {
         @Test func `a reply stays a reply`() {
-            #expect(sessionAction(for: .reply("go"), on: session()) == .reply("go"))
+            #expect(act(.reply("go"), session()) == .reply("go"))
         }
 
         @Test func `a chip on an open question answers it with that option`() {
-            let action = sessionAction(for: .pick(2), on: session(.needsAnswer, pending: question))
+            let action = act(.pick(2), session(.needsAnswer, pending: question))
             #expect(action == .answer(choices: [["b"]], requestID: "q1"))
         }
 
         @Test func `a chip without a question types its number`() {
-            #expect(sessionAction(for: .pick(2), on: session()) == .reply("2"))
+            #expect(act(.pick(2), session()) == .reply("2"))
         }
 
-        @Test func `a chip past the question's options types its number`() {
-            #expect(sessionAction(for: .pick(3), on: session(.needsAnswer, pending: question)) == .reply("3"))
+        @Test func `a chip past the question's options does nothing`() {
+            #expect(act(.pick(3), session(.needsAnswer, pending: question)) == nil)
         }
 
-        @Test func `a chip on several questions types its number instead of answering one`() {
-            #expect(sessionAction(for: .pick(1), on: session(.needsAnswer, pending: twoQuestions)) == .reply("1"))
+        @Test func `a chip on several questions does nothing`() {
+            #expect(act(.pick(1), session(.needsAnswer, pending: twoQuestions)) == nil)
         }
 
         @Test func `allow grants the permission once`() {
-            #expect(sessionAction(for: .allow, on: session(.needsPermission, pending: permission)) == .allow(.once, requestID: "r1"))
+            #expect(act(.allow, session(.needsPermission, pending: permission)) == .allow(.once, requestID: "r1"))
         }
 
         @Test func `always grants the permission always`() {
-            #expect(sessionAction(for: .always, on: session(.needsPermission, pending: permission)) == .allow(.always, requestID: "r1"))
+            #expect(act(.always, session(.needsPermission, pending: permission)) == .allow(.always, requestID: "r1"))
         }
 
         @Test func `deny refuses the permission`() {
-            #expect(sessionAction(for: .deny, on: session(.needsPermission, pending: permission)) == .deny(message: nil, requestID: "r1"))
+            #expect(act(.deny, session(.needsPermission, pending: permission)) == .deny(message: nil, requestID: "r1"))
         }
 
         @Test func `allow approves a plan`() {
-            #expect(sessionAction(for: .allow, on: session(.needsPlanApproval, pending: plan)) == .approvePlan(requestID: "p1"))
+            #expect(act(.allow, session(.needsPlanApproval, pending: plan)) == .approvePlan(requestID: "p1"))
         }
 
         @Test func `always approves a plan too`() {
-            #expect(sessionAction(for: .always, on: session(.needsPlanApproval, pending: plan)) == .approvePlan(requestID: "p1"))
+            #expect(act(.always, session(.needsPlanApproval, pending: plan)) == .approvePlan(requestID: "p1"))
         }
 
         @Test func `deny rejects a plan`() {
-            let action = sessionAction(for: .deny, on: session(.needsPlanApproval, pending: plan))
+            let action = act(.deny, session(.needsPlanApproval, pending: plan))
             #expect(action == .rejectPlan(feedback: nil, requestID: "p1"))
         }
 
         @Test func `allow does nothing once the decision has closed`() {
-            #expect(sessionAction(for: .allow, on: session()) == nil)
+            #expect(act(.allow, session()) == nil)
         }
 
         @Test func `deny does nothing once the decision has closed`() {
-            #expect(sessionAction(for: .deny, on: session()) == nil)
+            #expect(act(.deny, session()) == nil)
         }
 
         @Test func `jump is always a jump`() {
-            #expect(sessionAction(for: .jump, on: session()) == .jump)
+            #expect(act(.jump, session()) == .jump)
+        }
+    }
+
+    /// The card on screen showed one decision; by the time the tap lands another may be open.
+    struct StaleCards {
+        let replaced = session(.needsPermission, pending: .permission(requestID: "r2", tool: "Bash", input: "rm -rf build"))
+
+        @Test func `allow does nothing when another decision replaced the one shown`() {
+            #expect(sessionAction(for: .allow, on: replaced, shown: "r1") == nil)
+        }
+
+        @Test func `deny does nothing when another decision replaced the one shown`() {
+            #expect(sessionAction(for: .deny, on: replaced, shown: "r1") == nil)
+        }
+
+        @Test func `a chip shown without a decision does nothing once a question opened`() {
+            #expect(sessionAction(for: .pick(1), on: session(.needsAnswer, pending: question), shown: nil) == nil)
+        }
+
+        @Test func `a reply shown without a decision does nothing once a decision opened`() {
+            #expect(sessionAction(for: .reply("go"), on: replaced, shown: nil) == nil)
+        }
+
+        @Test func `jump still jumps`() {
+            #expect(sessionAction(for: .jump, on: replaced, shown: "r1") == .jump)
+        }
+    }
+
+    struct CardIDs {
+        @Test func `is the session id when nothing is pending`() {
+            #expect(cardID(for: session()) == "claude-11111111-2222-3333-4444-555555555555")
+        }
+
+        @Test func `names the decision the card shows`() {
+            #expect(cardRef(cardID(for: session(.needsPermission, pending: permission))) == CardRef(sessionID: id, requestID: "r1"))
+        }
+
+        @Test func `reads back a card without a decision`() {
+            #expect(cardRef(cardID(for: session())) == CardRef(sessionID: id, requestID: nil))
+        }
+
+        @Test func `changes when another decision opens`() {
+            let replaced = session(.needsPermission, pending: .permission(requestID: "r2", tool: "Bash", input: "ls"))
+            #expect(cardID(for: replaced) != cardID(for: session(.needsPermission, pending: permission)))
+        }
+
+        @Test func `is the card model's id`() {
+            let shown = session(.needsPermission, pending: permission)
+            #expect(card(shown)?.id == cardID(for: shown))
         }
     }
 
