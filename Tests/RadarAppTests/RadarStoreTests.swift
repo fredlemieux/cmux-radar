@@ -9,39 +9,6 @@ import Testing
 
 private let sessionID = "claude-11111111-2222-3333-4444-555555555555"
 
-/// A stand-in for cmux: answers each method with a scripted line and records every call.
-private final class FakeTransport: CmuxTransport {
-    private let replies: OSAllocatedUnfairLock<[String: [String]]>
-    private let sent = OSAllocatedUnfairLock<[CmuxRequest]>(initialState: [])
-
-    /// `replies[method]` answers that method's calls in turn; the last one repeats.
-    init(replies: [String: [String]]) {
-        self.replies = OSAllocatedUnfairLock(initialState: replies)
-    }
-
-    var requests: [CmuxRequest] {
-        sent.withLock(\.self)
-    }
-
-    func count(_ method: String) -> Int {
-        requests.filter { $0.method == method }.count
-    }
-
-    func call(_ request: CmuxRequest) async throws -> String {
-        sent.withLock { $0.append(request) }
-        await Task.yield()
-        return replies.withLock { replies in
-            let queue = replies[request.method] ?? [#"{"ok":true,"result":{}}"#]
-            replies[request.method] = queue.count > 1 ? Array(queue.dropFirst()) : queue
-            return queue.first ?? ""
-        }
-    }
-
-    func events(startingAfter _: UInt64?) -> AsyncStream<CmuxStreamUpdate> {
-        AsyncStream { $0.finish() }
-    }
-}
-
 private func ack(boot: String, nextSeq: UInt64, gap: Bool = false) -> CmuxStreamUpdate {
     .line(#"{"type":"ack","boot_id":"\#(boot)","resume":{"gap":\#(gap),"next_seq":\#(nextSeq)}}"#)
 }
@@ -84,7 +51,7 @@ private let unreadable = #"{"id":"1","ok":false,"error":{"code":"internal_error"
 
 @MainActor
 private func store(_ transport: FakeTransport, clock: Clock = Clock()) -> RadarStore {
-    RadarStore(client: transport, home: "/home/tester") { clock.now }
+    RadarStore(client: transport, home: "/home/tester", files: FakeStateReader(), textDelay: .seconds(3600)) { clock.now }
 }
 
 /// The store's clock, moved by hand.

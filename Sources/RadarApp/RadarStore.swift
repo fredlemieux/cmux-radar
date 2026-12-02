@@ -26,8 +26,15 @@ final class RadarStore {
     @ObservationIgnored private var order: [String] = []
     var drafts: [String: String] = [:]
 
-    @ObservationIgnored private let client: any CmuxTransport
+    @ObservationIgnored let client: any CmuxTransport
     @ObservationIgnored private let home: String
+    /// cmux's state file and the transcripts, for the text the stream redacts (`RadarStore+Text`).
+    @ObservationIgnored let files: any CmuxStateReader
+    /// How long a text read waits for more events, so a burst is read once.
+    @ObservationIgnored let textDelay: Duration
+    /// Sessions waiting for a text read, and the read that will take them.
+    @ObservationIgnored var unresolvedText: Set<SessionID> = []
+    @ObservationIgnored var textTask: Task<Void, Never>?
     /// The stream position Feed was last read at; nil until a read succeeds for this cmux boot.
     @ObservationIgnored private var bootstrappedAt: UInt64?
     /// The last answer sent to each session, until cmux reports back (`isLocked`).
@@ -38,9 +45,17 @@ final class RadarStore {
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let log = Logger(subsystem: "cmux-radar", category: "store")
 
-    init(client: any CmuxTransport, home: String, clock: @escaping () -> Date = Date.init) {
+    init(
+        client: any CmuxTransport,
+        home: String,
+        files: (any CmuxStateReader)? = nil,
+        textDelay: Duration = .milliseconds(500),
+        clock: @escaping () -> Date = Date.init,
+    ) {
         self.client = client
         self.home = home
+        self.files = files ?? DiskStateReader(home: home)
+        self.textDelay = textDelay
         self.clock = clock
     }
 
@@ -91,8 +106,10 @@ final class RadarStore {
         apply(.tick(now))
     }
 
-    private func apply(_ event: RadarEvent) {
+    func apply(_ event: RadarEvent) {
+        let before = state
         state = reduce(state, event)
+        queueText(sessionsNeedingText(after: event, from: before, to: state))
         shownAt = noteShown(state, in: shownAt, now: clock())
         let newOrder = cardModels(state, now: now, home: home).map(\.id)
         movedAt = noteMoves(newOrder, previous: order, movedAt: movedAt, now: clock())
@@ -156,6 +173,8 @@ final class RadarStore {
         for event in bootstrapEvents(listed, stamp: stamp) {
             apply(event)
         }
+        // Text and titles may have changed unseen, as decisions may have (docs/SPEC.md §3, step 5).
+        queueText(liveSessionIDs(state))
     }
 
     /// Feed's open decisions, or nil when they couldn't be read. Nil never closes anything: an
