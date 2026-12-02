@@ -6,15 +6,23 @@ internal import RadarCore
 // The text resolver (docs/SPEC.md §2 and §3, "Bootstrap and resume"): what each session last said,
 // and its tab title. The event stream redacts both, so they are read from cmux's Claude hook state
 // file, the agent's transcript and `system.tree`. When to read and how to parse are pure functions
-// in RadarCmux; this file only does the reading. Nothing user-derived is logged.
+// in RadarCmux; the reading and parsing run off the main actor (`CmuxStateReader`), and this file
+// only applies the results. Nothing user-derived is logged.
 
 private let textLog = Logger(subsystem: "cmux-radar", category: "text")
 
 /// What a text read found, for the log line: counts only, never content.
 private struct TextCount {
     var live = 0
+    var withReply = 0
+    var withoutReply = 0
+    var unreadable = 0
     var untracked = 0
-    var resolved = 0
+
+    var summary: String {
+        "\(live) live: \(withReply) with a reply, \(withoutReply) without, \(unreadable) unreadable, "
+            + "\(untracked) not in claude-hook-sessions.json"
+    }
 }
 
 extension RadarStore {
@@ -50,11 +58,10 @@ extension RadarStore {
     /// A session ended while its read was queued is skipped. Text never changes a session's
     /// state, so a read that lands after it ended can't revive it either (`reduce`).
     private func resolveText(_ queued: Set<SessionID>) async {
-        guard let file = await files.hookSessions() else {
+        guard let paths = await files.transcriptPaths() else {
             textLog.notice("no claude-hook-sessions.json: cards show no text")
             return
         }
-        let paths = transcriptPaths(fromHookSessions: file)
         var count = TextCount()
         for id in queued.sorted() where isLive(id) {
             count.live += 1
@@ -62,16 +69,18 @@ extension RadarStore {
                 count.untracked += 1
                 continue
             }
-            guard let text = await readTranscript(path) else {
+            guard let text = await files.transcriptText(at: path) else {
+                count.unreadable += 1
                 continue
             }
             apply(.textResolved(id, lastUserMessage: text.lastUserMessage, lastAgentMessage: text.lastAgentMessage))
-            count.resolved += text.lastAgentMessage == nil ? 0 : 1
+            if text.lastAgentMessage == nil {
+                count.withoutReply += 1
+            } else {
+                count.withReply += 1
+            }
         }
-        textLog.notice("resolved text for \(count.resolved, privacy: .public) of \(count.live, privacy: .public) live sessions")
-        if count.untracked > 0 {
-            textLog.notice("\(count.untracked, privacy: .public) live sessions aren't in claude-hook-sessions.json")
-        }
+        textLog.notice("text: \(count.summary, privacy: .public)")
     }
 
     private func isLive(_ id: SessionID) -> Bool {
@@ -79,18 +88,6 @@ extension RadarStore {
             return false
         }
         return session.state != .ended
-    }
-
-    /// The transcript's last prompt and reply: its last 256 KB, or up to 1 MB when those miss one.
-    private func readTranscript(_ path: String) async -> TranscriptText? {
-        guard let tail = await files.tail(of: path, bytes: transcriptTailBytes) else {
-            return nil
-        }
-        let text = transcriptText(tail.text)
-        guard needsWiderRead(text), !tail.wholeFile, let wider = await files.tail(of: path, bytes: transcriptMaxTailBytes) else {
-            return text
-        }
-        return transcriptText(wider.text)
     }
 
     /// One `system.tree` call titles every live session. A failed call keeps the titles shown.

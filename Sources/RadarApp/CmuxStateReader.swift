@@ -1,5 +1,6 @@
 internal import Foundation
 internal import RadarCmux
+internal import RadarCore
 
 /// The end of a file, as read.
 nonisolated struct FileTail: Equatable, Sendable {
@@ -9,30 +10,54 @@ nonisolated struct FileTail: Equatable, Sendable {
 }
 
 /// cmux's Claude hook state file and the agents' transcripts: the text resolver's only file I/O.
-/// `DiskStateReader` reads the disk; tests use a fake. Parsing is pure, in RadarCmux.
+/// Reading and parsing both happen here, off the main actor, and only the small results come
+/// back. `DiskStateReader` reads the disk; tests use a fake. The parsing is pure, in RadarCmux.
 nonisolated protocol CmuxStateReader: Sendable {
-    /// `~/.cmuxterm/claude-hook-sessions.json`, or nil when it can't be read.
-    func hookSessions() async -> String?
-    /// The last `bytes` of the file at `path`, or nil when it can't be read.
-    func tail(of path: String, bytes: Int) async -> FileTail?
+    /// Each session's transcript path from `~/.cmuxterm/claude-hook-sessions.json`, or nil when
+    /// the file can't be read.
+    func transcriptPaths() async -> [SessionID: String]?
+    /// The transcript's last prompt and reply, or nil when it can't be read.
+    func transcriptText(at path: String) async -> TranscriptText?
 }
 
-/// Reads off the main actor: these are nonisolated async calls.
 nonisolated struct DiskStateReader: CmuxStateReader {
     let home: String
 
-    func hookSessions() async -> String? {
-        try? String(contentsOfFile: hookSessionsPath(home: home), encoding: .utf8)
+    @concurrent
+    func transcriptPaths() async -> [SessionID: String]? {
+        guard let text = try? String(contentsOfFile: hookSessionsPath(home: home), encoding: .utf8) else {
+            return nil
+        }
+        return RadarCmux.transcriptPaths(fromHookSessions: text)
     }
 
-    func tail(of path: String, bytes: Int) async -> FileTail? {
-        readTail(path, bytes: bytes)
+    @concurrent
+    func transcriptText(at path: String) async -> TranscriptText? {
+        readTranscript(path)
     }
 }
 
-/// The last `bytes` of a file, without reading the rest: transcripts grow to many megabytes. A
-/// read that starts mid-file drops the line it cut through (up to its newline), which may also
-/// have cut a multi-byte character in half. Nil when the rest isn't UTF-8.
+/// The transcript's last prompt and reply: from its last `firstBytes`, or up to `maxBytes` when
+/// those miss one.
+nonisolated func readTranscript(
+    _ path: String,
+    firstBytes: Int = transcriptTailBytes,
+    maxBytes: Int = transcriptMaxTailBytes,
+) -> TranscriptText? {
+    guard let tail = readTail(path, bytes: firstBytes) else {
+        return nil
+    }
+    let text = transcriptText(tail.text)
+    guard needsWiderRead(text), !tail.wholeFile, let wider = readTail(path, bytes: maxBytes) else {
+        return text
+    }
+    return transcriptText(wider.text)
+}
+
+/// The last `bytes` of a file, without reading the rest: transcripts grow to many megabytes.
+/// Decoded line by line, leniently: a read that starts mid-file drops the line it cut through,
+/// and a line that isn't valid UTF-8 (such as one cut mid-character while the agent is still
+/// writing it) is dropped alone instead of failing the whole read.
 nonisolated func readTail(_ path: String, bytes: Int) -> FileTail? {
     guard let handle = FileHandle(forReadingAtPath: path) else {
         return nil
@@ -43,8 +68,14 @@ nonisolated func readTail(_ path: String, bytes: Int) -> FileTail? {
         let start = size > UInt64(bytes) ? size - UInt64(bytes) : 0
         try handle.seek(toOffset: start)
         let data = try handle.readToEnd() ?? Data()
-        let lines = start == 0 ? data : data.drop { $0 != UInt8(ascii: "\n") }
-        return String(bytes: lines, encoding: .utf8).map { FileTail(text: $0, wholeFile: start == 0) }
+        let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).dropFirst(start == 0 ? 0 : 1)
+        var text: [String] = []
+        for line in lines {
+            if let decoded = String(bytes: line, encoding: .utf8) {
+                text.append(decoded)
+            }
+        }
+        return FileTail(text: text.joined(separator: "\n"), wholeFile: start == 0)
     } catch {
         return nil
     }
