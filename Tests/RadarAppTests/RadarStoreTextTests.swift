@@ -177,6 +177,16 @@ enum RadarStoreTextTests {
             await radar.resolveQueuedText()
             #expect(files.transcriptReads.count == 2)
         }
+
+        @Test func `doesn't re-read a session the state file lacks after a resume gap`() async {
+            let files = FakeStateReader(paths: [web: webPath])
+            let radar = store(files: files)
+            await radar.handle(ack(nextSeq: 1))
+            await finishedTurn(radar)
+            await radar.handle(ack(nextSeq: 20, gap: true))
+            await radar.resolveQueuedText()
+            #expect(files.stateFileReads == 1)
+        }
     }
 
     @MainActor
@@ -196,6 +206,31 @@ enum RadarStoreTextTests {
             await radar.handle(ended(seq: 2))
             await radar.resolveQueuedText()
             #expect(radar.state.sessions[api]?.state == .ended)
+        }
+
+        @Test func `doesn't change the text of a session that ended during its read`() async {
+            let gate = Gate()
+            let radar = store(files: reader(gate: gate))
+            await radar.handle(prompted(seq: 1))
+            async let pass: Void = radar.resolveQueuedText()
+            await gate.arrival()
+            await radar.handle(ended(seq: 2))
+            gate.open()
+            await pass
+            #expect(radar.state.sessions[api]?.lastAgentMessage == nil)
+        }
+
+        @Test func `never lets an older read replace a newer one`() async {
+            let gate = Gate()
+            let radar = store(files: reader(gate: gate, api: [said("Old.", "Old reply."), said("New.", "New reply.")]))
+            await radar.handle(prompted(seq: 1))
+            async let pass: Void = radar.resolveQueuedText()
+            await gate.arrival()
+            await radar.handle(stopped(seq: 2))
+            await radar.resolveQueuedText()
+            gate.open()
+            await pass
+            #expect(radar.state.sessions[api]?.lastAgentMessage == "New reply.")
         }
 
         @Test func `makes no card for a session only the state file knows`() async {

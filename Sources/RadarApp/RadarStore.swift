@@ -32,9 +32,13 @@ final class RadarStore {
     @ObservationIgnored let files: any CmuxStateReader
     /// How long a text read waits for more events, so a burst is read once.
     @ObservationIgnored let textDelay: Duration
-    /// Sessions waiting for a text read, and the read that will take them.
+    /// Sessions waiting for a text read, the timer that starts the next pass, and whether a pass
+    /// is running (one at a time).
     @ObservationIgnored var unresolvedText: Set<SessionID> = []
     @ObservationIgnored var textTask: Task<Void, Never>?
+    @ObservationIgnored var resolvingText = false
+    /// Sessions the state file didn't list at their last read; bootstrap and gaps skip them.
+    @ObservationIgnored var untrackedText: Set<SessionID> = []
     /// The stream position Feed was last read at; nil until a read succeeds for this cmux boot.
     @ObservationIgnored private var bootstrappedAt: UInt64?
     /// The last answer sent to each session, until cmux reports back (`isLocked`).
@@ -174,7 +178,7 @@ final class RadarStore {
             apply(event)
         }
         // Text and titles may have changed unseen, as decisions may have (docs/SPEC.md §3, step 5).
-        queueText(liveSessionIDs(state))
+        queueText(liveSessionIDs(state).subtracting(untrackedText))
     }
 
     /// Feed's open decisions, or nil when they couldn't be read. Nil never closes anything: an

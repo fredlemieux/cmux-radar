@@ -18,10 +18,11 @@ private struct TextCount {
     var withoutReply = 0
     var unreadable = 0
     var untracked = 0
+    var endedDuringRead = 0
 
     var summary: String {
         "\(live) live: \(withReply) with a reply, \(withoutReply) without, \(unreadable) unreadable, "
-            + "\(untracked) not in claude-hook-sessions.json"
+            + "\(untracked) not in claude-hook-sessions.json, \(endedDuringRead) ended during the read"
     }
 }
 
@@ -43,20 +44,27 @@ extension RadarStore {
         }
     }
 
-    /// Reads the queued sessions' text, and the tab titles of every live session.
+    /// Reads the queued sessions' text, and the tab titles of every live session, until nothing
+    /// is queued. One pass runs at a time: a session queued during a pass is read again after the
+    /// read in flight, so an older read can never land after a newer one.
     func resolveQueuedText() async {
-        textTask = nil
-        let queued = unresolvedText
-        unresolvedText = []
-        guard !queued.isEmpty else {
+        guard !resolvingText else {
             return
         }
-        await resolveTitles()
-        await resolveText(queued)
+        resolvingText = true
+        while !unresolvedText.isEmpty {
+            let queued = unresolvedText
+            unresolvedText = []
+            await resolveTitles()
+            await resolveText(queued)
+        }
+        resolvingText = false
+        textTask = nil
     }
 
-    /// A session ended while its read was queued is skipped. Text never changes a session's
-    /// state, so a read that lands after it ended can't revive it either (`reduce`).
+    /// A session that ended before or during its read is skipped: text never changes an ended
+    /// session. A session the state file doesn't list is remembered (`untrackedText`), so
+    /// bootstrap and gap passes stop re-queuing it until it is listed again.
     private func resolveText(_ queued: Set<SessionID>) async {
         guard let paths = await files.transcriptPaths() else {
             textLog.notice("no claude-hook-sessions.json: cards show no text")
@@ -67,10 +75,16 @@ extension RadarStore {
             count.live += 1
             guard let path = paths[id] else {
                 count.untracked += 1
+                untrackedText.insert(id)
                 continue
             }
+            untrackedText.remove(id)
             guard let text = await files.transcriptText(at: path) else {
                 count.unreadable += 1
+                continue
+            }
+            guard isLive(id) else {
+                count.endedDuringRead += 1
                 continue
             }
             apply(.textResolved(id, lastUserMessage: text.lastUserMessage, lastAgentMessage: text.lastAgentMessage))
