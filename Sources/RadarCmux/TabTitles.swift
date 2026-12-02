@@ -94,8 +94,9 @@ public func displayTitle(_ raw: String) -> String? {
 }
 
 /// A `.titleChanged` for each live session whose tab title differs from the one it shows, in id
-/// order. A session takes its surface's title (each Claude session has its own terminal), else its
-/// workspace's. Ended sessions are left alone.
+/// order. A session takes its surface's title (each Claude session has its own terminal). Only a
+/// session without a surface takes its workspace's: cmux titles a workspace after its focused
+/// pane, which in a split workspace is another session. Ended sessions are left alone.
 public func titleEvents(_ state: RadarState, titles: TabTitles) -> [RadarEvent] {
     var events: [RadarEvent] = []
     for id in state.sessions.keys.sorted() {
@@ -110,8 +111,8 @@ public func titleEvents(_ state: RadarState, titles: TabTitles) -> [RadarEvent] 
 }
 
 func tabTitle(of session: Session, in titles: TabTitles) -> String? {
-    if let surfaceID = session.surfaceID, let title = titles.surfaces[surfaceID.uppercased()] {
-        return title
+    if let surfaceID = session.surfaceID {
+        return titles.surfaces[surfaceID.uppercased()]
     }
     if let workspaceID = session.workspaceID {
         return titles.workspaces[workspaceID.uppercased()]

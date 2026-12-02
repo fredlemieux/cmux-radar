@@ -137,6 +137,17 @@ enum TabTitlesTests {
             #expect(events == [.titleChanged(SessionID(sessionID), title: "Group 1")])
         }
 
+        @Test func `doesn't take the workspace's title when its surface is missing`() {
+            let events = titleEvents(radar(live()), titles: titles(workspaces: [workspaceID: "Group 1"]))
+            #expect(events.isEmpty)
+        }
+
+        @Test func `keeps its title when its surface has no usable title`() {
+            let blank = treeReply([workspace(workspaceID, "Group 1", surfaces: [surface(surfaceID, "✳ ")])])
+            let decoded = decodeSystemTreeReply(blank) ?? TabTitles()
+            #expect(titleEvents(radar(live()), titles: decoded).isEmpty)
+        }
+
         @Test func `leaves a session without a known tab alone`() {
             #expect(titleEvents(radar(live()), titles: titles(surfaces: ["OTHER": "Tests"])).isEmpty)
         }
