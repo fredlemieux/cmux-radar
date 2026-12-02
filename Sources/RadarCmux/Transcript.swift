@@ -27,10 +27,13 @@ struct WireTranscriptEntry: Decodable {
     let isMeta: Bool
     /// A subagent's message, not the session's own.
     let isSidechain: Bool
+    /// A compaction summary (`isCompactSummary`) or another line Claude Code shows only in its
+    /// transcript view (`isVisibleInTranscriptOnly`). Written as a user line, but not a prompt.
+    let isSummary: Bool
     let message: WireTranscriptMessage?
 
     enum CodingKeys: String, CodingKey {
-        case type, isMeta, isSidechain, message
+        case type, isMeta, isSidechain, message, isCompactSummary, isVisibleInTranscriptOnly
     }
 
     /// A missing flag is false.
@@ -39,6 +42,9 @@ struct WireTranscriptEntry: Decodable {
         type = try container.decodeIfPresent(String.self, forKey: .type)
         isMeta = try container.decodeIfPresent(Bool.self, forKey: .isMeta) ?? false
         isSidechain = try container.decodeIfPresent(Bool.self, forKey: .isSidechain) ?? false
+        let compacted = try container.decodeIfPresent(Bool.self, forKey: .isCompactSummary) ?? false
+        let transcriptOnly = try container.decodeIfPresent(Bool.self, forKey: .isVisibleInTranscriptOnly) ?? false
+        isSummary = compacted || transcriptOnly
         message = try container.decodeIfPresent(WireTranscriptMessage.self, forKey: .message)
     }
 }
@@ -80,7 +86,8 @@ public func transcriptText(_ tail: String) -> TranscriptText {
     var reply: String?
     var replyID: String?
     var prompt: String?
-    for line in tail.split(whereSeparator: \.isNewline) {
+    // Only `\n` ends a line: Claude Code writes U+2028 and U+2029 raw inside JSON strings.
+    for line in tail.split(separator: "\n") {
         guard let entry = decodeLine(WireTranscriptEntry.self, from: String(line)), isOwnMessage(entry) else {
             continue
         }
@@ -89,7 +96,7 @@ public func transcriptText(_ tail: String) -> TranscriptText {
             let id = entry.message?.id
             reply = adding(text, to: reply, sameMessage: continuesReply(id, replyID))
             replyID = id
-        } else if entry.type == "user", let text = promptText(blocks) {
+        } else if entry.type == "user", !entry.isSummary, let text = promptText(blocks) {
             prompt = text
         }
     }

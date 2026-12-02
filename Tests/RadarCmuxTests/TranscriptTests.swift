@@ -14,6 +14,11 @@ private func user(_ content: Any, meta: Bool = false) -> String {
     json(["type": "user", "isMeta": meta, "message": ["role": "user", "content": content]])
 }
 
+/// What Claude Code writes after `/compact` or auto-compaction: a user line, not marked meta.
+private func compactionSummary(flag: String) -> String {
+    json(["type": "user", flag: true, "message": ["role": "user", "content": "This session is being continued."]])
+}
+
 private func said(_ text: String) -> [String: Any?] {
     ["type": "text", "text": text]
 }
@@ -88,6 +93,14 @@ enum TranscriptTests {
     }
 
     struct TheLastUserMessage {
+        @Test func `skips a compaction summary`() {
+            #expect(read(user("Ship it."), compactionSummary(flag: "isCompactSummary")).lastUserMessage == "Ship it.")
+        }
+
+        @Test func `skips a line shown only in the transcript view`() {
+            #expect(read(user("Ship it."), compactionSummary(flag: "isVisibleInTranscriptOnly")).lastUserMessage == "Ship it.")
+        }
+
         @Test func `is the last prompt the user sent`() {
             #expect(read(user("Add tests."), user("Now ship it.")).lastUserMessage == "Now ship it.")
         }
@@ -118,6 +131,11 @@ enum TranscriptTests {
     }
 
     struct ATail {
+        @Test func `reads a message holding a Unicode line separator`() {
+            let line = #"{"type":"assistant","message":{"id":"msg_1","content":[{"type":"text","text":"One\#u{2028}two"}]}}"#
+            #expect(read(line).lastAgentMessage == "One\u{2028}two")
+        }
+
         @Test func `skips the line the tail read cut through`() {
             let cut = String(assistant([said("Older.")], id: "msg_1").dropFirst(9))
             #expect(read(cut, user("Ship it.")).lastAgentMessage == nil)
