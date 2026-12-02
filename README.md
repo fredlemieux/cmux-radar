@@ -43,9 +43,10 @@ Mockups for every skin and surface: [docs/design/mockups](docs/design/mockups/RE
 ## Architecture
 
 ```
-cmux  ──  events.stream · feed.list · feed.*.reply · surface.send_text / send_key / focus
+cmux  ──  events.stream · feed.list · feed.*.reply · system.tree · surface.send_text / send_key / focus
+      ──  ~/.cmuxterm/claude-hook-sessions.json → the agent's transcript (tail reads only)
   │
-RadarCmux            the cmux adapter: decodes frames and Feed items, builds socket calls
+RadarCmux            the cmux adapter: decodes frames, Feed items, tab titles and transcripts
   └─ CmuxClient      the one I/O file: Unix-socket calls + reconnecting event stream
   │
 RadarCore            pure domain logic, no UI, no I/O
@@ -56,9 +57,10 @@ RadarCore            pure domain logic, no UI, no I/O
 RadarUI              presentational SwiftUI: cards, popovers, skins (Classic, Radar)
   │
 RadarApp             menu bar app: RadarStore binds the reducer, the client and the Classic popover
+  └─ CmuxStateReader the file I/O: cmux's hook state file and transcript tails
 ```
 
-Planned, not built yet: a reader for cmux's local state files (tab titles, last messages), summaries, hotkeys and the inbox panel.
+Planned, not built yet: summaries, hotkeys and the inbox panel.
 
 ### Design rules
 
@@ -95,6 +97,7 @@ cmux applies the change straight away and Radar retries every few seconds, so th
 | Works | Notes |
 |---|---|
 | Live session list | Read from cmux's event stream. On launch Radar replays the events cmux still holds, so recently active sessions show up straight away. Statuses: working, waiting, idle; ended sessions are hidden. |
+| Names and text | Each card is named after its cmux tab and shows the agent's last message, read from the session's transcript when it appears and after each turn. A reply that ends in a numbered list offers its items as chips. |
 | Permission requests | Allow (once), Always and Deny, sent through cmux Feed, with a countdown until Feed stops waiting. |
 | Questions | A single question shows its options as chips; picking one answers it. A decision with several questions is answered in the terminal (Jump). |
 | Plans | Allow or Always approves the plan (cmux's `manual` mode, so edits still ask); Deny rejects it. |
@@ -106,8 +109,7 @@ Answering (permissions, questions, plans, replies, jump) follows cmux's socket c
 
 Not yet:
 
-- Session names come from the working directory, not the cmux tab title.
-- No "what happened" summary or suggested replies: the event stream redacts text, and the reader for cmux's local state files isn't built yet.
+- Text for agents other than Claude Code: only Claude's hook state file is read.
 - Answering a question by typing free text, picking several options, or answering several questions from the card (jump to the tab instead).
 - Remembering the stream position between launches; each launch starts from what cmux still holds.
 - Password mode, the `⌥Space` inbox, the Radar skin, global hotkeys, an app bundle and launch at login.
@@ -201,7 +203,7 @@ No servers; the app is fully local. The only ongoing cost is the Apple Developer
 - [x] `RadarCore`: session model, reducer, action rules, suggested replies
 - [x] cmux adapter: event and Feed decoding, socket client, session store
 - [x] Classic skin + menu bar app (first cut, `make run`)
-- [ ] cmux state-file reader (tab titles, last messages, suggested replies)
+- [x] cmux state-file reader (tab titles, last messages, suggested replies)
 - [ ] Inbox panel (`⌥Space`)
 - [ ] Radar skin
 - [ ] cmux sidebar extension

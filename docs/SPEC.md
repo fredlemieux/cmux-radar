@@ -31,10 +31,11 @@ Everything below was verified against **cmux 0.64.22** (`cmux capabilities`, `cm
 | Agent lifecycle | `agent.hook.<HookEventName>` events | e.g. `agent.hook.Stop`, `agent.hook.UserPromptSubmit`, `agent.hook.SessionEnd`. Payload has `session_id` (`claude-<uuid>`), `cwd`, `surface_id` (sometimes `null`), `phase` (`received`/`completed`). **Text fields are redacted**; only lengths are included. |
 | Pending decisions | `feed.list { pending_only }`, `feed.item.received` / `feed.item.completed` events | Each item has `id`, `kind`, `status`, `workstream_id` (the session id), `cwd`, `created_at`, and, by kind, `request_id`, `tool_name`, `tool_input` (JSON string), `question_prompt`, `question_options` (`id`, `label`, `description`), `questions` (`id`, `header`, `prompt`, `multi_select`, `options`), `plan` (an `exitPlan` item's whole tool input as JSON text), `text`. So the question and command text comes from `feed.list`, not from `workstream.jsonl`. `request_id` embeds the session id and a millisecond timestamp, so it is unique across sessions. Item kinds seen: `permissionRequest`, `question`, `exitPlan`, `stop`, `userPrompt`, `toolUse`, `toolResult`, `sessionStart`, `sessionEnd`. |
 | Answering decisions | `feed.permission.reply { request_id, mode }` with mode `once`/`always`/`all`/`bypass`/`deny` (no deny message); `feed.question.reply { request_id, selections: [String] }`; `feed.exit_plan.reply { request_id, mode, feedback? }` with mode `ultraplan`/`bypassPermissions`/`autoAccept`/`manual`/`deny` | Verified in cmux source. Feed holds the agent's hook for up to **120 s**; after that the agent falls back to its own in-terminal prompt. |
-| Notifications | `notification.list` | Gives title, subtitle, body, read state, workspace, surface and tab title (the tab title is what we display as the session name). |
+| Notifications | `notification.list` | Gives title, subtitle, body, read state, workspace, surface and `tab_title`. That `tab_title` is the workspace's title (`AppDelegate.tabTitle(for:)`), and only workspaces with a notification appear, so it isn't used for names. |
+| Tab titles | `system.tree { all_windows: true }` | Every window's workspaces, panes and surfaces, each with its `id` and `title` (`ControlCommandCoordinator+System.swift`). A session is named after its surface's title (each agent has its own terminal), else its workspace's, without the status glyph Claude Code puts in front (`✳`, or a spinner frame). Without `all_windows` only the focused window is listed. |
 | Terminal I/O | `surface.read_text`, `surface.send_text`, `surface.send_key` | `send_text` pastes without submitting; follow with `send_key enter`. |
 | Jump | `feed.jump`, or focus via `focus-panel` / `open --surface` | |
-| Last reply text | `~/.cmuxterm/workstream.jsonl` (Feed audit log), `~/.cmuxterm/claude-hook-sessions.json` | Contain `toolInputJSON`, question options, `assistantPreamble`, `lastUserMessage`, `lastBody`. **Undocumented internal files**; see Risks. |
+| Last reply text | `~/.cmuxterm/claude-hook-sessions.json` → the transcript at its `transcriptPath` | The state file is keyed by Claude's own session id; cmux's hook bridge names the workstream `claude-<that id>` (`"\(source)-\(sessionId)"` in the CLI). The stream doesn't carry `transcript_path`. The transcript is Claude Code's JSONL: the last assistant message's text blocks are the last agent message, the last typed prompt is the last user message; tool calls, tool results, thinking, meta and subagent entries are skipped. Radar reads its last 256 KB, then up to 1 MB (what cmux itself reads, `readTranscriptSummary`) when that misses one. `lastBody` is not used: it is a notification body, single-line and cut to 200 characters, usually "Claude is waiting for your input". **Undocumented internal files**; see Risks. |
 
 ### Design consequence
 
@@ -52,7 +53,7 @@ struct Session: Identifiable, Equatable {
     var surfaceID: String?         // nil = can't type into it; jump only
     var state: SessionState
     var lastUserMessage: String?
-    var lastAgentMessage: String?  // assistantPreamble / lastBody
+    var lastAgentMessage: String?  // from the agent's transcript (§2)
     var summary: String?           // M4
     var pending: PendingDecision?
     var updatedAt: Date
@@ -84,6 +85,8 @@ enum PendingDecision {
 
 `reduce(state, event) -> state` is a pure function. Everything else is side effects around it.
 
+Text and titles (`textResolved`, `titleChanged`) only change what a session shows, never its state, and only for a session Radar already has, so a late read can't revive an ended session or make a ghost card. Radar reads a session's transcript when it first sees it, after each `Stop` and after a bootstrap or gap, waiting half a second so a burst of events is read once; ended sessions are skipped. The same pass re-reads the tab titles.
+
 In code (`Sources/RadarCore`): adapters decode cmux frames into `RadarEvent`s, and `reduce` applies them. Edge rules the table leaves open, because events can be late, replayed (bootstrap, resume gaps) or interleaved by parallel tools:
 
 - **Stale events.** Order comes from the stream's `seq`, never the clock. Hooks, Feed and notifications stamp their times at different moments, and one source's clock can be skewed. An event from earlier in the stream than the last one applied to a session never changes it. So a replayed "Waiting" notification or a late Stop can't flip a newer turn to `waiting`, which would let Radar type mid-turn. Bootstrap snapshots carry the stream position they were read at, and a snapshot only changes a session if it's strictly newer than the last live event at that position. So a re-read "Waiting" notification can never undo a turn that started at the same position.
@@ -110,11 +113,11 @@ Known v1 limits:
 
 ### Bootstrap and resume
 
-1. Read `claude-hook-sessions.json` → initial sessions (title, cwd, surface, last message).
+1. Sessions come from the events cmux still holds, replayed on subscribe (step 4). For each session Radar sees, `claude-hook-sessions.json` gives its transcript, which gives its last messages (the text resolver). The file only maps sessions to transcripts: a session it lists but the stream doesn't is never shown.
 2. `feed.list` → any decisions still pending.
-3. `notification.list` → tab titles and unread waiting flags.
+3. `system.tree` → tab titles (see §2; `notification.list` only titles workspaces with a notification).
 4. Subscribe to events from the persisted `seq` (`~/Library/Application Support/cmux-radar/events.seq`), which is stored with the `boot_id` it belongs to.
-5. If `ack.resume.gap` is true, redo steps 1–3, then continue. If the ack's `boot_id` differs from the persisted one, cmux restarted: its `seq` started again at 1, and its `gap` flag only compares the requested `seq` with the new process's range, so it can miss the restart. Start from an empty state and redo steps 1–3, because `seq`s from two boots don't compare.
+5. If `ack.resume.gap` is true, redo steps 1–3 for every live session, then continue. If the ack's `boot_id` differs from the persisted one, cmux restarted: its `seq` started again at 1, and its `gap` flag only compares the requested `seq` with the new process's range, so it can miss the restart. Start from an empty state and redo steps 1–3, because `seq`s from two boots don't compare.
 6. Persist `seq` and `boot_id` only after the event has been reduced.
 
 ## 4. Actions
@@ -177,8 +180,9 @@ RadarCore (SwiftPM library, no UI, no I/O, fully unit-tested)
 RadarCmux (SwiftPM library; pure except one file)
   FrameDecoder, FeedItems   cmux frames and Feed items -> RadarEvents and decisions
   Request, Reply, Coordination   socket calls for actions, Feed lookups, resume rules
+  HookSessions, Transcript, TabTitles, TextResolution   the text resolver: transcript paths,
+                    last messages, tab titles, and when to read them
   CmuxSocket        the only I/O: Unix-socket calls + reconnecting, resuming event stream
-  CmuxStateReader   (planned) adapter over ~/.cmuxterm files (tail-reads, never loads whole files)
 
 RadarUI (SwiftPM library)
   ReplyField, PermissionBar, QuestionOptions, StatusToken, SessionCardModel
@@ -189,10 +193,11 @@ Skins (SwiftPM library)
 RadarApp (SwiftPM executable, MenuBarExtra, accessory activation policy; an app bundle comes later)
   RadarStore        @Observable; drives the reducer from the stream, sends actions (seq not yet persisted)
   CardMapping       sessions -> RadarUI cards, card taps -> actions
+  CmuxStateReader   the file I/O: claude-hook-sessions.json and transcript tails (never whole files)
   Hotkeys           (planned) ⌘1–9 answer · ⇥ next session · ⌥⏎ jump · ⌥Space inbox
 ```
 
-`workstream.jsonl` grows large (74 MB on the dev machine), so `CmuxStateReader` must tail from a stored byte offset, never read it in full.
+Transcripts grow to many megabytes, so `CmuxStateReader` reads only a file's tail, never the whole file. `workstream.jsonl` (74 MB on the dev machine) isn't read.
 
 ### Skin contract
 
@@ -221,7 +226,7 @@ Swift Testing, one behaviour per test, nested `@Suite`s per feature and scenario
 - **Reducer:** a test per transition row and edge rule in §3, with property tests over every state. Recorded, scrubbed event fixtures arrive with the cmux adapters that decode them.
 - **Bootstrap:** gap handling, persisted `seq`, a missing `claude-hook-sessions.json`.
 - **Actions:** reply refused while `working`; reply refused with `surfaceID == nil`; expired pending → jump only.
-- **CmuxStateReader:** tail-reading from an offset; malformed lines skipped.
+- **CmuxStateReader:** tail reads (the line and character a read cuts through are dropped); malformed transcript lines skipped.
 - **Skins:** snapshot per skin × state (waiting, permission, question, working, idle, empty, 12+ sessions).
 - **Contract smoke test** (manual/CI-optional): run against a live cmux and assert the socket methods in §2 exist via `cmux capabilities`.
 
@@ -252,7 +257,7 @@ Swift Testing, one behaviour per test, nested `@Suite`s per feature and scenario
 ## 10. Open questions
 
 1. ~~Exact params for the feed replies.~~ Resolved: see §2.
-2. ~~Does `feed.list` return the item payload?~~ Resolved: yes, see §2. `workstream.jsonl` is only needed for the last reply text.
+2. ~~Does `feed.list` return the item payload?~~ Resolved: yes, see §2. The last reply text comes from the agent's transcript (§2), so `workstream.jsonl` isn't needed.
 3. Can the menu bar app run unsandboxed (needed for the Unix socket and `~/.cmuxterm`)? Mac App Store distribution would then be out; Homebrew + notarised DMG only.
 4. Should Radar also offer itself as a cmux Dock control (`dock.json`) for users who don't want a menu bar icon?
 5. ~~Are Feed `request_id`s unique across sessions?~~ Resolved: yes, they embed the session id and a timestamp.
