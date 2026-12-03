@@ -49,9 +49,22 @@ private func feedList(_ held: [(String, String)]) -> String {
 
 private let unreadable = #"{"id":"1","ok":false,"error":{"code":"internal_error","message":"busy"}}"#
 
+/// Counts the times the store asked to bring cmux to the front, instead of activating the real app.
 @MainActor
-private func store(_ transport: FakeTransport, clock: Clock = Clock()) -> RadarStore {
-    RadarStore(client: transport, home: "/home/tester", files: FakeStateReader(), textDelay: .seconds(3600)) { clock.now }
+private final class Activations {
+    var count = 0
+}
+
+@MainActor
+private func store(_ transport: FakeTransport, clock: Clock = Clock(), activations: Activations = Activations()) -> RadarStore {
+    RadarStore(
+        client: transport,
+        home: "/home/tester",
+        files: FakeStateReader(),
+        textDelay: .seconds(3600),
+        activateCmux: { activations.count += 1 },
+        clock: { clock.now },
+    )
 }
 
 /// The store's clock, moved by hand.
@@ -148,6 +161,7 @@ enum RadarStoreTests {
             let radar: RadarStore
             let transport: FakeTransport
             let clock: Clock
+            let activations: Activations
             let card = sessionID
 
             func tap(_ intent: CardIntent) async {
@@ -159,10 +173,11 @@ enum RadarStoreTests {
         private func shown(for seconds: TimeInterval = 1, feed: [String] = [feedList(["r1"])]) async -> Shown {
             let transport = FakeTransport(replies: ["feed.list": feed])
             let clock = Clock()
-            let radar = store(transport, clock: clock)
+            let activations = Activations()
+            let radar = store(transport, clock: clock, activations: activations)
             await radar.handle(ack(boot: "b1", nextSeq: 10))
             clock.advance(seconds)
-            return Shown(radar: radar, transport: transport, clock: clock)
+            return Shown(radar: radar, transport: transport, clock: clock, activations: activations)
         }
 
         @Test func `allows the request the card showed`() async {
@@ -237,6 +252,12 @@ enum RadarStoreTests {
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(transport.count("surface.send_text") == 1)
+        }
+
+        @Test func `brings cmux to the front once on Jump`() async {
+            let shown = await shown()
+            await shown.tap(.jump)
+            #expect(shown.activations.count == 1)
         }
 
         @Test func `jumps while an answer is in flight`() async {

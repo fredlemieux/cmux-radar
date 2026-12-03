@@ -44,6 +44,8 @@ final class RadarStore {
     /// The last answer sent to each session, until cmux reports back (`isLocked`).
     @ObservationIgnored private var locks: [SessionID: SendLock] = [:]
     @ObservationIgnored private let clock: () -> Date
+    /// Brings cmux to the front on Jump. Injected so tests never activate the real app.
+    @ObservationIgnored private let activateCmux: @MainActor () -> Void
     @ObservationIgnored private var lastBootID: String?
     @ObservationIgnored private var oldConnection: CmuxConnection?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
@@ -54,8 +56,10 @@ final class RadarStore {
         home: String,
         files: (any CmuxStateReader)? = nil,
         textDelay: Duration = .milliseconds(500),
+        activateCmux: @escaping @MainActor () -> Void,
         clock: @escaping () -> Date = Date.init,
     ) {
+        self.activateCmux = activateCmux
         self.client = client
         self.home = home
         self.files = files ?? DiskStateReader(home: home)
@@ -218,7 +222,7 @@ extension RadarStore {
             drafts[draftKey(for: card)] = nil
         }
         if action == .jump {
-            openCmux()
+            activateCmux()
             await send(cmuxRequests(for: action, on: session))
             return
         }

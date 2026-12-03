@@ -62,7 +62,7 @@ private func reader(gate: Gate? = nil, api apiTexts: [TranscriptText] = [apiText
 @MainActor
 private func store(files: FakeStateReader = reader(), tree treeReply: String = tree("✳ Fix the login bug")) -> RadarStore {
     let transport = FakeTransport(replies: ["system.tree": [treeReply], "feed.list": [#"{"ok":true,"result":{"items":[]}}"#]])
-    return RadarStore(client: transport, home: "/home/tester", files: files, textDelay: .seconds(3600))
+    return RadarStore(client: transport, home: "/home/tester", files: files, textDelay: .seconds(3600), activateCmux: {})
 }
 
 @MainActor
