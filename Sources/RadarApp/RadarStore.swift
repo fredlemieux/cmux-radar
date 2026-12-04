@@ -39,6 +39,8 @@ final class RadarStore {
     @ObservationIgnored var resolvingText = false
     /// Sessions the state file didn't list at their last read; bootstrap and gaps skip them.
     @ObservationIgnored var untrackedText: Set<SessionID> = []
+    /// Bumped by a cmux restart and by each bootstrap: a tree read asked for before either is dropped.
+    @ObservationIgnored var treeGeneration = 0
     /// The stream position Feed was last read at; nil until a read succeeds for this cmux boot.
     @ObservationIgnored private var bootstrappedAt: UInt64?
     /// The last answer sent to each session, until cmux reports back (`isLocked`).
@@ -171,6 +173,7 @@ final class RadarStore {
             order = []
             locks = [:]
             bootstrappedAt = nil
+            treeGeneration += 1
         }
         let hasBootstrapped = bootstrappedAt != nil
         guard needsBootstrap(gap: gap, restarted: restarted, hasBootstrapped: hasBootstrapped), let listed = await feedList() else {
@@ -181,6 +184,7 @@ final class RadarStore {
         for event in bootstrapEvents(listed, stamp: stamp) {
             apply(event)
         }
+        treeGeneration += 1
         // Text and titles may have changed unseen, as decisions may have (docs/SPEC.md §3, step 5).
         queueText(liveSessionIDs(state).subtracting(untrackedText))
     }
