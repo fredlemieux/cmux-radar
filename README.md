@@ -52,7 +52,8 @@ RadarCmux            the cmux adapter: decodes frames, Feed items, tab titles an
 RadarCore            pure domain logic, no UI, no I/O
   ├─ Reducer         (state, event) -> state; sessions, statuses, open decisions
   ├─ Actions         reply · allow · deny · answer · approve / reject plan · jump, and when each is allowed
-  └─ SuggestedReplies chips from the agent's own numbered list
+  ├─ SuggestedReplies chips from the agent's own numbered list
+  └─ CardSummary     a card's summary (the reply's last paragraph) and the readable reply
   │
 RadarUI              presentational SwiftUI: cards, popovers, skins (Classic, Radar)
   │
@@ -97,7 +98,7 @@ cmux applies the change straight away and Radar retries every few seconds, so th
 | Works | Notes |
 |---|---|
 | Live session list | Read from cmux's event stream. On launch Radar replays the events cmux still holds, so recently active sessions show up straight away. Statuses: working, waiting, idle; ended sessions are hidden. |
-| Names and text | Each card is named after its cmux tab and shows the agent's last message, read from the session's transcript when it appears and after each turn. A reply that ends in a numbered list offers its items as chips. |
+| Names and text | Each card is named after its cmux tab and summarises the agent's last reply, read from the session's transcript when it appears and after each turn. The summary is the reply's last paragraph, where the ask or the result usually is (see [Card summaries](#card-summaries)); click it to read the whole reply. A numbered list that ends a reply, or sits under a closing question, offers its items as chips. |
 | Permission requests | Allow (once), Always and Deny, sent through cmux Feed, with a countdown until Feed stops waiting. |
 | Questions | A single question shows its options as chips; picking one answers it. A decision with several questions is answered in the terminal (Jump). |
 | Plans | Allow or Always approves the plan (cmux's `manual` mode, so edits still ask); Deny rejects it. |
@@ -114,6 +115,18 @@ Not yet:
 - Answering a question by typing free text, picking several options, or answering several questions from the card (jump to the tab instead).
 - Remembering the stream position between launches; each launch starts from what cmux still holds.
 - Password mode, the `⌥Space` inbox, the Radar skin, global hotkeys, an app bundle and launch at login.
+
+### Card summaries
+
+A card summarises the end of the agent's reply in two lines: the last question in its final three paragraphs (the ask), or else the last paragraph (the result). Decoration is left out first: rule lines (`---`, `━━━━`), a rule beside a short label such as `━━━ Results ━━━` or `=== Step 2 of 5 ===`, markdown syntax where it is unambiguous (headings, paired emphasis, link targets, code ticks) and code blocks. Strikethrough stays, so struck-out text never reads as live, and paths such as `__init__.py` or `src/**/*.ts` are left as written. Click the summary to expand the whole reply, with code blocks shown in monospace; it scrolls once it is taller than 200 pt and opens at its end. Each card starts collapsed when the popover opens. Expanding or collapsing moves the controls below it, so they stay inert for a moment, as after any other move.
+
+If your agent writes a summary line of its own, Radar can use it instead. Set a pattern (a regular expression; plain text such as `TL;DR:` matches itself) and restart Radar:
+
+```sh
+defaults write RadarApp summaryLine -string 'TL;DR:'
+```
+
+The pattern runs one line at a time, from the end of the reply, over its last 4 KB only and on lines up to 512 bytes, once per reply. The last line that matches becomes the summary, with the matched text removed. Keep it simple and anchored (`^TL;DR:`): it is a backtracking regular expression. A reply with no matching line falls back to the built-in summary. An invalid pattern is ignored (Radar logs a notice and uses the built-in summary). `defaults delete RadarApp summaryLine` turns it off.
 
 ### Troubleshooting the connection
 

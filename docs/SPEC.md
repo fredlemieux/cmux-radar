@@ -150,7 +150,28 @@ It fails closed: anything unknown sends nothing. The notice names what was found
 
 ### Suggested replies (v1, no LLM)
 
-When the last agent message ends in a numbered list (`1. …` / `2. …`), offer each item as a chip that sends its number. Otherwise offer nothing; no made-up suggestions.
+Chips type a number and Enter into a terminal, so a false positive is a safety issue and the rule is strict. Offer each item of the last numbered list (`1. …` / `2. …`) as a chip that sends its number when either:
+
+- the list ends the message, or
+- at most two lines of prose follow it, and one of them asks a question (ends in `?`), such as "Which do you prefer?".
+
+Blank lines and decoration lines (below) don't count. A fence, or any line inside a code block, from the list down rules chips out: a numbered list of program output is not a menu. More than two lines of prose, or prose that asks nothing ("Tests pass."), means the reply moved on. Two, because a closing remark and a question is the longest close seen in practice, and agents write a paragraph per line. The list itself is numbered from 1 without gaps and has at least two items; items may carry indented detail. Otherwise offer nothing; no made-up suggestions.
+
+A list of steps already taken under a yes/no question ("1. Renamed the handler 2. Moved validation. Shall I commit?") still offers chips. Telling a report from a menu would mean reading the words, and the rule stays language-agnostic. The chips still need a deliberate click, and the arming and move guards apply.
+
+### Card summaries (v1, no LLM)
+
+A card shows the end of the agent's last message, collapsed to two lines, because agents put the ask, the options and the result at the end of a reply. The summary is the last line ending in `?` within the final three paragraphs (so a sign-off under a question, or options under it, don't hide it), else the last paragraph. Before choosing it, Radar strips:
+
+- decoration lines: a rule of three or more rule characters (box drawing, em and en dashes, `-`, `=`, `_`, `*`, `~`), alone, spaced (`* * *`) or beside a label of at most four words (`━━━ Results ━━━`, `=== Step 2 of 5 ===`);
+- markdown syntax, only where unambiguous: heading markers (a heading stands as its own paragraph), `*`/`_` emphasis that pairs up around text, link syntax down to its text, inline code ticks (the code is kept as written). Strikethrough markers stay, and unpaired markers (`__init__.py`, `src/**/*.ts`, `2 ** 10`) are left as written;
+- code blocks, which never become the summary.
+
+Clicking the summary expands the whole message: prose stripped the same way, code blocks as written in monospace, in an area capped at 200 pt that opens at its end. Expansion is per card, keyed by card id, and starts collapsed when the popover opens. A reply that is only its summary has nothing to expand. Expanding or collapsing moves the controls of that card and every card below it, so it counts as a move: they stay inert for the settle window (`armingDelay`).
+
+The summary, the expanded detail and the chips are derived once per reply (cached by the reply text), never per render.
+
+An optional summary-line setting (`defaults write RadarApp summaryLine -string '<pattern>'`, empty by default) is a regular expression, run one line at a time from the end of the message, over its last 4 KB and on lines up to 512 bytes. The last line that matches it, with the match removed, is the summary instead. An invalid pattern never crashes: Radar logs a notice without the pattern and uses the built-in rule. The rule is generic: nothing in it knows a particular prompt framework or marker.
 
 ### 4.1 Summaries via `claude -p` (M4)
 
@@ -182,7 +203,7 @@ Measured on Claude Code 2.1.321: ~1 s and ~$0.0006 per summary with Haiku. A tes
 Rules:
 - Trigger once per `Stop`, debounced, never while the popover is merely open.
 - Cache by `(session_id, hash(last message))`.
-- Concurrency limit 2; a 20 s timeout; on failure keep the heuristic first-line summary.
+- Concurrency limit 2; a 20 s timeout; on failure keep the built-in summary (above).
 - Respects the user's plan quota; a settings toggle turns it off entirely.
 
 ## 5. Architecture
@@ -192,6 +213,7 @@ RadarCore (SwiftPM library, no UI, no I/O, fully unit-tested)
   Reducer           pure (RadarState, RadarEvent) -> RadarState
   Actions           reply / allow / deny / answer / plan / jump, and isAllowed
   SuggestedReplies  chips from the agent's own numbered list
+  CardSummary       the card summary and the readable reply
 
 RadarCmux (SwiftPM library; pure except one file)
   FrameDecoder, FeedItems   cmux frames and Feed items -> RadarEvents and decisions
