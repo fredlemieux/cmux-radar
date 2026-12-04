@@ -27,6 +27,9 @@ public struct ReplyDigest: Equatable, Sendable {
     /// The whole reply, readable, for an expanded card. Empty when it would only repeat the summary.
     public let detail: [ReplyBlock]
     public let replies: [SuggestedReply]
+    /// The chips come from a list under a closing question (`Suggestions.underClosingQuestion`):
+    /// clickable, but not for keyboard shortcuts.
+    public let repliesUnderQuestion: Bool
 }
 
 /// A paragraph run of prose, or a block of code shown as written.
@@ -53,7 +56,13 @@ public func replyDigest(of message: String, summaryLine: SummaryLine? = nil) -> 
     let summary = cardSummary(lines, summaryLine: summaryLine)
     let blocks = readableBlocks(lines)
     let repeatsSummary = blocks == [ReplyBlock(text: summary ?? "", isCode: false)]
-    return ReplyDigest(summary: summary, detail: repeatsSummary ? [] : blocks, replies: suggestedReplies(from: message))
+    let chips = suggestions(from: message)
+    return ReplyDigest(
+        summary: summary,
+        detail: repeatsSummary ? [] : blocks,
+        replies: chips.replies,
+        repliesUnderQuestion: chips.underClosingQuestion,
+    )
 }
 
 /// The card's summary of `message`. Nil when nothing readable is left.

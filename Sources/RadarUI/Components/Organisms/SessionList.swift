@@ -3,7 +3,7 @@ public import SwiftUI
 /// Every session, most urgent first; a friendly empty state when there are none.
 ///
 /// Keyboard (docs/design/components.md §6): ⇥ moves between cards, ⌘1–9 sends that quick reply on
-/// the focused card, ⌥⏎ jumps to the focused card's tab. Reply drafts are held by the caller,
+/// the focused card (chips with shortcuts only), ⌥⏎ jumps to the focused card's tab. Reply drafts are held by the caller,
 /// keyed by `draftKey(for:)`. Expanded summaries are held here, keyed by card id, so they stay
 /// expanded as the list updates (and start collapsed each time the list is shown).
 public struct SessionList: View {

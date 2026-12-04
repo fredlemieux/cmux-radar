@@ -72,6 +72,40 @@ extension SuggestedRepliesTests {
     }
 }
 
+struct SuggestionsTests {
+    @Test func `marks a list under a closing question`() {
+        #expect(suggestions(from: optionsWithClosingLine).underClosingQuestion)
+    }
+
+    @Test func `doesn't mark a list that ends the message`() {
+        #expect(!suggestions(from: "Pick:\n1. Ship\n2. Wait").underClosingQuestion)
+    }
+
+    @Test func `doesn't mark a list with only decoration under it`() {
+        #expect(!suggestions(from: "1. Ship\n2. Wait\n\n---").underClosingQuestion)
+    }
+
+    @Test func `doesn't mark a message without chips`() {
+        #expect(!suggestions(from: "1. Ship\n\nWhich?").underClosingQuestion)
+    }
+
+    @Test func `a blank line isn't prose`() {
+        #expect(!isProse("  "))
+    }
+
+    @Test func `a decoration line isn't prose`() {
+        #expect(!isProse("━━━ Next ━━━"))
+    }
+
+    @Test func `finds prose among blank lines`() {
+        #expect(containsProse(["", "Which?", ""]))
+    }
+
+    @Test func `finds no prose among blank and decoration lines`() {
+        #expect(!containsProse(["", "---"]))
+    }
+}
+
 struct ClosingLinesTests {
     @Test func `keeps the lines from the list upwards under a question`() {
         #expect(withoutClosingLines(["Which?", "", "2. B", "1. A"]) == ["2. B", "1. A"])

@@ -53,6 +53,18 @@ struct QuickReplyTests {
         #expect(quickReply(1, in: blocked) == nil)
     }
 
+    @Test func `returns nothing for chips that need a click`() {
+        let inferred = SessionCardModel(
+            id: "s",
+            name: "s",
+            age: "1m",
+            status: .waiting,
+            replies: session.replies,
+            repliesHaveShortcuts: false,
+        )
+        #expect(quickReply(1, in: inferred) == nil)
+    }
+
     @Test(arguments: [SessionStatus.permission, .working, .idle])
     func `returns nothing unless the session is waiting`(status: SessionStatus) {
         let other = SessionCardModel(id: "s", name: "s", age: "1m", status: status, replies: session.replies)

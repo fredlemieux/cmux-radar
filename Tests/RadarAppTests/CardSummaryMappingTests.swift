@@ -76,6 +76,22 @@ enum CardSummaryMappingTests {
             #expect(card(session(reply), digests: digests)?.summary == "the retry into the client.")
         }
 
+        @Test func `keeps chips under a closing question off the keyboard`() {
+            #expect(card(session(reply))?.repliesHaveShortcuts == false)
+        }
+
+        @Test func `lets the keyboard send chips from a list that ends the reply`() {
+            #expect(card(session("Which one?\n\n1. Ship it\n2. Keep testing"))?.repliesHaveShortcuts == true)
+        }
+
+        @Test func `lets the keyboard answer an open question`() {
+            let question = PendingDecision.question(
+                requestID: "q1",
+                questions: [Question(prompt: "Which?", options: [QuestionOption(id: "a", label: "A")])],
+            )
+            #expect(card(session(reply, pending: question))?.repliesHaveShortcuts == true)
+        }
+
         @Test func `shows code in the detail as code`() {
             #expect(card(session("Run this?\n```\nmake deploy\n```"))?.detail.last == DetailBlock("make deploy", isCode: true))
         }

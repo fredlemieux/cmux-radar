@@ -170,6 +170,7 @@ nonisolated func cardModel(
         detail: detail(of: session, digest: digest),
         question: questionText(session.pending),
         replies: replies(for: session, digest: digest),
+        repliesHaveShortcuts: repliesHaveShortcuts(for: session, digest: digest),
         permission: permission(for: session, now: now, policy: policy),
         canReply: canReply(session, now: now, policy: policy),
         armed: isArmed(session.pending?.requestID, shownAt: shownAt, now: now)

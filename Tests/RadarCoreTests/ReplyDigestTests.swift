@@ -70,6 +70,14 @@ struct ReplyDigestTests {
         #expect(replyDigest(of: optionsWithClosingLine).replies.map(\.number) == [1, 2])
     }
 
+    @Test func `marks chips under a closing question`() {
+        #expect(replyDigest(of: optionsWithClosingLine).repliesUnderQuestion)
+    }
+
+    @Test func `doesn't mark chips from a list that ends the reply`() {
+        #expect(!replyDigest(of: questionAboveOptions).repliesUnderQuestion)
+    }
+
     @Test func `details the whole reply`() {
         #expect(replyDigest(of: commandToApprove).detail.count == 2)
     }

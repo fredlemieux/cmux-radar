@@ -90,3 +90,12 @@ nonisolated func detail(of session: Session, digest: ReplyDigest?) -> [DetailBlo
     }
     return blocks
 }
+
+/// ⌘1–9 may send an open question's options and a list that ends the reply; chips inferred from a
+/// list under a closing question need a click.
+nonisolated func repliesHaveShortcuts(for session: Session, digest: ReplyDigest?) -> Bool {
+    if case .question? = session.pending {
+        return true
+    }
+    return !(digest?.repliesUnderQuestion ?? false)
+}
