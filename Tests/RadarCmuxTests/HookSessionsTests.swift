@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: n/a: HookSessions.swift has no operators Muter mutates (0 mutants on 2026-12-02)
+// MUTATION-VERIFIED: killed 6/6 mutants on 2026-12-04 (HookSessions.swift)
 import RadarCmux
 import RadarCore
 import Testing

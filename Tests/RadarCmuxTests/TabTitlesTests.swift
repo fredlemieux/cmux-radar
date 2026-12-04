@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 7/7 mutants on 2026-12-02 (TabTitles.swift)
+// MUTATION-VERIFIED: killed 9/9 mutants on 2026-12-04 (TabTitles.swift)
 import Foundation
 import RadarCmux
 import RadarCore

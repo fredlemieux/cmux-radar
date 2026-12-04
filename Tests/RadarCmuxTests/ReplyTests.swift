@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 10/10 mutants on 2026-12-01 (Reply.swift)
+// MUTATION-VERIFIED: killed 15/15 mutants on 2026-12-04 (Reply.swift)
 import Foundation
 import RadarCmux
 import RadarCore
