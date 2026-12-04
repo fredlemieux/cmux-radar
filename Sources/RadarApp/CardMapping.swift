@@ -103,10 +103,20 @@ nonisolated func cardModels(
     policy: Policy = .standard,
     shownAt: [String: Date] = [:],
     movedAt: [String: Date] = [:],
+    digests: [SessionID: ReplyDigest] = [:],
 ) -> [SessionCardModel] {
     var cards: [SessionCardModel] = []
     for session in state.sessions.values.sorted(by: isListedBefore) {
-        if let card = cardModel(session, now: now, home: home, policy: policy, shownAt: shownAt, movedAt: movedAt) {
+        let card = cardModel(
+            session,
+            now: now,
+            home: home,
+            policy: policy,
+            shownAt: shownAt,
+            movedAt: movedAt,
+            digests: digests,
+        )
+        if let card {
             cards.append(card)
         }
     }
@@ -144,19 +154,22 @@ nonisolated func cardModel(
     policy: Policy,
     shownAt: [String: Date] = [:],
     movedAt: [String: Date] = [:],
+    digests: [SessionID: ReplyDigest] = [:],
 ) -> SessionCardModel? {
     guard let status = cardStatus(session.state) else {
         return nil
     }
+    let digest = digest(of: session, in: digests)
     return SessionCardModel(
         id: session.id.rawValue,
         name: session.title,
         location: displayPath(session.cwd, home: home),
         age: ageText(from: session.updatedAt, to: now),
         status: status,
-        summary: summary(of: session),
+        summary: summary(of: session, digest: digest),
+        detail: detail(of: session, digest: digest),
         question: questionText(session.pending),
-        replies: replies(for: session),
+        replies: replies(for: session, digest: digest),
         permission: permission(for: session, now: now, policy: policy),
         canReply: canReply(session, now: now, policy: policy),
         armed: isArmed(session.pending?.requestID, shownAt: shownAt, now: now)
@@ -208,7 +221,9 @@ nonisolated func ageText(from then: Date, to now: Date) -> String {
     return "\(seconds / 86400)d"
 }
 
-nonisolated func summary(of session: Session) -> String? {
+/// What the card says the session is at: the open permission or plan, else the end of the
+/// agent's last reply (its digest: the summary line, the question near the end, or the last paragraph).
+nonisolated func summary(of session: Session, digest: ReplyDigest?) -> String? {
     var text = String?.none
     switch session.pending {
     case let .permission(_, tool, _)?:
@@ -216,7 +231,7 @@ nonisolated func summary(of session: Session) -> String? {
     case .plan?:
         text = "Has a plan ready for approval."
     case .question?, nil:
-        text = session.lastAgentMessage
+        text = digest?.summary
     }
     return text
 }
@@ -229,7 +244,7 @@ nonisolated func questionText(_ pending: PendingDecision?) -> String? {
 }
 
 /// The open question's options, else the numbered list the agent's last message ends with.
-nonisolated func replies(for session: Session) -> [ReplyOption] {
+nonisolated func replies(for session: Session, digest: ReplyDigest?) -> [ReplyOption] {
     var options: [ReplyOption] = []
     if case let .question(_, questions)? = session.pending {
         for (offset, option) in (answersWithChips(questions) ? questions[0].options : []).enumerated() {
@@ -237,7 +252,7 @@ nonisolated func replies(for session: Session) -> [ReplyOption] {
         }
         return options
     }
-    for suggestion in suggestedReplies(from: session.lastAgentMessage) {
+    for suggestion in digest?.replies ?? [] {
         options.append(ReplyOption(index: suggestion.number, label: suggestion.label))
     }
     return options

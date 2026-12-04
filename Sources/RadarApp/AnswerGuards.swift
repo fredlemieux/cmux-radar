@@ -1,5 +1,6 @@
 internal import Foundation
 internal import RadarCore
+internal import RadarUI
 
 // Pure checks the store makes before sending an answer, beyond `isAllowed`: a decision must have
 // been on screen long enough to have been read, and one answer per session goes out at a time.
@@ -65,6 +66,18 @@ nonisolated func noteMoves(_ order: [String], previous: [String], movedAt: [Stri
         noted[id] = kept ? movedAt[id] : now
     }
     return noted
+}
+
+/// The ids of the cards the list shows, in its order (`cardModels`'s), without building them.
+nonisolated func cardOrder(_ state: RadarState) -> [String] {
+    let listed = state.sessions.values.sorted(by: isListedBefore)
+    var ids: [String] = []
+    for status in [SessionStatus.permission, .waiting, .working, .idle] {
+        for session in listed where cardStatus(session.state) == status {
+            ids.append(session.id.rawValue)
+        }
+    }
+    return ids
 }
 
 /// Whether a card has stayed in place long enough to act on.

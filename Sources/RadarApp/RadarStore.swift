@@ -28,6 +28,7 @@ final class RadarStore {
 
     @ObservationIgnored let client: any CmuxTransport
     @ObservationIgnored private let home: String
+    @ObservationIgnored private let digests: ReplyDigestCache // per-reply summary, detail and chips
     /// cmux's state file and the transcripts, for the text the stream redacts (`RadarStore+Text`).
     @ObservationIgnored let files: any CmuxStateReader
     /// How long a text read waits for more events, so a burst is read once.
@@ -58,19 +59,21 @@ final class RadarStore {
         home: String,
         files: (any CmuxStateReader)? = nil,
         textDelay: Duration = .milliseconds(500),
+        summaryLine: SummaryLine? = nil,
         activateCmux: @escaping @MainActor () -> Void,
         clock: @escaping () -> Date = Date.init,
     ) {
         self.activateCmux = activateCmux
         self.client = client
         self.home = home
+        digests = ReplyDigestCache(summaryLine: summaryLine)
         self.files = files ?? DiskStateReader(home: home)
         self.textDelay = textDelay
         self.clock = clock
     }
 
     var cards: [SessionCardModel] {
-        cardModels(state, now: now, home: home, shownAt: shownAt, movedAt: movedAt)
+        cardModels(state, now: now, home: home, shownAt: shownAt, movedAt: movedAt, digests: digests.digests(for: state))
     }
 
     /// Starts reading cmux and ticking the clock. Replays what cmux still holds (from seq 0), so
@@ -121,7 +124,7 @@ final class RadarStore {
         state = reduce(state, event)
         queueText(sessionsNeedingText(after: event, from: before, to: state))
         shownAt = noteShown(state, in: shownAt, now: clock())
-        let newOrder = cardModels(state, now: now, home: home).map(\.id)
+        let newOrder = cardOrder(state)
         movedAt = noteMoves(newOrder, previous: order, movedAt: movedAt, now: clock())
         order = newOrder
     }

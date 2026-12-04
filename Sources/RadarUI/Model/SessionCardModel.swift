@@ -6,6 +6,8 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
     public let age: String
     public let status: SessionStatus
     public let summary: String?
+    /// The agent's whole reply, readable, shown when the summary is expanded. Empty: nothing to expand.
+    public let detail: [DetailBlock]
     public let question: String?
     public let replies: [ReplyOption]
     public let permission: PermissionModel?
@@ -22,6 +24,7 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
         age: String,
         status: SessionStatus,
         summary: String? = nil,
+        detail: [DetailBlock] = [],
         question: String? = nil,
         replies: [ReplyOption] = [],
         permission: PermissionModel? = nil,
@@ -35,12 +38,24 @@ public nonisolated struct SessionCardModel: Identifiable, Equatable, Sendable {
         self.age = age
         self.status = status
         self.summary = summary
+        self.detail = detail
         self.question = question
         self.replies = replies
         self.permission = permission
         self.progress = progress
         self.canReply = canReply
         self.armed = armed
+    }
+}
+
+/// A run of prose, or a block of code shown as written in monospace.
+public nonisolated struct DetailBlock: Equatable, Sendable {
+    public let text: String
+    public let isCode: Bool
+
+    public init(_ text: String, isCode: Bool = false) {
+        self.text = text
+        self.isCode = isCode
     }
 }
 
