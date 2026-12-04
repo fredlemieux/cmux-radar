@@ -101,3 +101,26 @@ struct SessionLookupTests {
         #expect(session("gone", in: SampleSessions.typical) == nil)
     }
 }
+
+struct KeyboardMayPerformTests {
+    private let options = [ReplyOption(index: 1, label: "Yes")]
+
+    @Test func `sends a chip with shortcuts`() {
+        let card = SessionCardModel(id: "s", name: "s", age: "1m", status: .waiting, replies: options)
+        #expect(keyboardMayPerform(.pick(sessionID: "s", options[0]), in: [card]))
+    }
+
+    @Test func `refuses a chip that needs a click`() {
+        let card = SessionCardModel(id: "s", name: "s", age: "1m", status: .waiting, replies: options, repliesHaveShortcuts: false)
+        #expect(!keyboardMayPerform(.pick(sessionID: "s", options[0]), in: [card]))
+    }
+
+    @Test func `refuses a chip on a card that's gone`() {
+        #expect(!keyboardMayPerform(.pick(sessionID: "s", options[0]), in: []))
+    }
+
+    @Test func `always jumps`() {
+        let card = SessionCardModel(id: "s", name: "s", age: "1m", status: .waiting, replies: options, repliesHaveShortcuts: false)
+        #expect(keyboardMayPerform(.jump(sessionID: "s"), in: [card]))
+    }
+}

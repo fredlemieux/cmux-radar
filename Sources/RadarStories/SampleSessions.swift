@@ -79,6 +79,85 @@ public nonisolated enum SampleSessions {
         progress: 0.72,
     )
 
+    /// A working session whose last reply was preamble first, result last: the summary is its
+    /// last paragraph, the detail the whole reply.
+    public static let afterLongReply = SessionCardModel(
+        id: "http-client",
+        name: "http-client",
+        location: "~/code/http-client",
+        age: "2m",
+        status: .working,
+        summary: "Tests pass locally, and the flaky integration test is green ten runs in a row.",
+        detail: [DetailBlock("""
+        You're right that the retry loop was the problem. I went back through the client and the backoff \
+        never reset after a success, so every later failure waited the maximum delay.
+
+        I changed three things:
+        - the backoff resets after any 2xx
+        - the jitter is applied once, not per attempt
+        - the cap is now read from config
+
+        The integration suite had been hiding this: its fake server always answered on the second \
+        attempt, so the backoff never reached the cap. It now fails the first three attempts.
+
+        Tests pass locally, and the flaky integration test is green ten runs in a row.
+        """)],
+        progress: 0.35,
+    )
+
+    /// A reply split into decorated stages, as the card shows it once rules and markers are gone.
+    public static let afterDecoratedReply = SessionCardModel(
+        id: "cache-layer",
+        name: "cache-layer",
+        location: "~/code/cache",
+        age: "5m",
+        status: .working,
+        summary: "Result: the stale entries came from a missing ttl on the warm path. Fixed and covered by a test.",
+        detail: [DetailBlock("""
+        Looking at how the cache is invalidated before changing anything.
+
+        Result: the stale entries came from a missing ttl on the warm path. Fixed and covered by a test.
+        """)],
+        progress: 0.8,
+    )
+
+    /// Options with a closing question under them: the question is the summary, the options chips.
+    public static let optionsUnderClosingLine = SessionCardModel(
+        id: "orders-migration",
+        name: "orders-migration",
+        location: "~/code/orders",
+        age: "1m",
+        status: .waiting,
+        summary: "Which do you prefer?",
+        detail: [DetailBlock("""
+        The migration is ready. Two ways to roll it out:
+
+        1. Behind a feature flag
+        2. For everyone at once
+
+        Which do you prefer?
+        """)],
+        replies: [
+            ReplyOption(index: 1, label: "Behind a feature flag"),
+            ReplyOption(index: 2, label: "For everyone at once"),
+        ],
+    )
+
+    /// A command to approve under the ask: expanded, the code shows in monospace.
+    public static let commandToApprove = SessionCardModel(
+        id: "release",
+        name: "release",
+        location: "~/code/release",
+        age: "1m",
+        status: .working,
+        summary: "Run the deploy now?",
+        detail: [
+            DetailBlock("The build is green and the changelog is updated.\n\nRun the deploy now?"),
+            DetailBlock("make deploy ENV=staging\nmake smoke-test ENV=staging", isCode: true),
+        ],
+        progress: 0.9,
+    )
+
     public static let idle = SessionCardModel(
         id: "data-pipeline",
         name: "data-pipeline",

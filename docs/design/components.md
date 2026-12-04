@@ -84,7 +84,8 @@ struct SessionCardModel: Identifiable {
     let location: String?       // "~/.claude"
     let age: String             // "3m", "1:12", "2h"
     let status: SessionStatus
-    let summary: String?        // "Researched menu-bar apps…"
+    let summary: String?        // the end of the agent's reply: "Which do you prefer?"
+    let detail: [DetailBlock]   // the whole reply, readable (prose, and code in monospace); empty: nothing to expand
     let question: String?       // waiting only
     let replies: [ReplyOption]  // quick replies, may be empty
     let permission: PermissionModel?
@@ -98,6 +99,8 @@ struct StatusSummary { let waiting: Int; let permission: Int; let working: Int; 
 ```
 
 Actions reach organisms as one `SessionActions` value whose closures take the session id: `reply(id, text)`, `pick(id, option)`, `allow(id)`, `always(id)`, `deny(id)`, `jump(id)`. Molecules take plain closures (`onReply`, `onPick`, `onAllow`, `onAlways`, `onDeny`, `onJump`, `IdleRow.onOpen`).
+
+**Expanded summaries belong to the list**: `SessionList` keeps a set of expanded card ids, so a card stays expanded while the list updates around it; `SessionCard` takes an `expanded: Binding<Bool>`. Only the summary takes the click that toggles it, and the list reports each toggle through `SessionActions.resized(id)`: the controls of that card and the cards below it moved, so the app treats it as a move.
 
 **Reply drafts belong to the container**, keyed by `draftKey(for:)`: the session id plus the question it answers (`SessionList`/`ClassicPopover` take `drafts: Binding<[String: String]>`, `SessionCard` and `ReplyField` take a `Binding<String>`). A new question has a new key, so an old draft never appears under it; the container drops a draft once its reply is sent.
 
@@ -125,6 +128,7 @@ Atoms → molecules → organisms → templates. **Story** = one catalog entry a
 | Component | Built from | Stories |
 |---|---|---|
 | `SessionHeader` | StatusDot, name, location, age | each status · long name truncates · no location |
+| `SummaryBlock` | summary (2 lines), detail blocks (prose, code in monospace), expanded binding | collapsed · expanded (scrolls past 200 pt, opens at the end) · nothing to expand |
 | `QuestionBlock` | question text | one line · multi-line |
 | `ReplyChips` | ReplyChip × n | 3 options · 1 option · overflow wraps |
 | `ReplyField` | text field, KeyHint, send IconButton | empty · typing · disabled (`canReply == false` shows "Jump to tab") |
@@ -135,7 +139,7 @@ Atoms → molecules → organisms → templates. **Story** = one catalog entry a
 
 | Component | Built from | Stories |
 |---|---|---|
-| `SessionCard` | SessionHeader + per-status body | waiting with replies · waiting no replies · waiting can't reply · permission · permission expiring · working · idle |
+| `SessionCard` | SessionHeader, SummaryBlock + per-status body | waiting with replies · waiting no replies · waiting can't reply · permission · permission expiring · working · idle · reply collapsed · reply expanded · decorated reply expanded · options under a closing line · reply with code expanded |
 | `PopoverHeader` | title, StatusSummary line, IconButtons | mixed counts · all idle · empty |
 | `PopoverFooter` | KeyHints, "Open cmux" link | default |
 | `SessionList` | SessionCard × n, sorted: permission, waiting, working, idle | typical (6) · empty state · many (12+, scrolls) |
@@ -175,7 +179,7 @@ The Radar skin is a `Theme` (`Theme.radar`): a phosphor palette that is identica
 
 - Every `IconButton` has an accessibility label. Status dots carry the status name as their accessibility value.
 - Cards are accessibility containers labelled "‹name›, ‹status›".
-- All actions are reachable by keyboard (implemented in `SessionList`, mapping tested in `KeyCommandTests`): ⇥ moves focus between cards (focused card gets a ring), ⌘1–9 sends that quick reply on the focused card (only when it can take a reply), ⌥⏎ jumps to its tab.
+- All actions are reachable by keyboard (implemented in `SessionList`, mapping tested in `KeyCommandTests`): ⇥ moves focus between cards (focused card gets a ring), ⌘1–9 sends that quick reply on the focused card (only when it can take a reply, and only for chips with shortcuts: `repliesHaveShortcuts` is false for chips inferred under a closing question, which are click only), ⌥⏎ jumps to its tab.
 - Buttons whose titles show shortcut glyphs carry glyph-free accessibility labels.
 - Reduce Motion disables the pulse.
 

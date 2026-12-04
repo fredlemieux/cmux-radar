@@ -9,19 +9,97 @@ public struct SuggestedReply: Equatable, Sendable {
     }
 }
 
-/// The numbered list the agent's message ends with, as reply chips (docs/SPEC.md §4).
+/// Lines of prose a reply may close with under its list and still offer the list as chips: a
+/// closing question, or a remark and a question. More means the reply moved on (docs/SPEC.md §4).
+let maxClosingLines = 2
+
+/// Stands in for a code line (a fence or a line inside one): never part of a list or its close.
+let codeLine = "\u{1}code"
+
+/// The numbered list in the final section of the agent's message, as reply chips (docs/SPEC.md §4).
 ///
-/// Only a list that closes the message counts, numbered `1.` (or `1)`) upwards without gaps, with
-/// at least two items. Items may carry indented detail lines, nested bullets or numbered
-/// sublists, and blank lines may sit between them. Anything else gives no suggestions: Radar
-/// never makes replies up.
+/// Chips type a number and Enter into a terminal, so the rule is strict. The list either ends the
+/// message, or has at most `maxClosingLines` lines of prose under it, one of which asks a question
+/// (ends in `?`). Blank and decoration lines don't count; code (a fence or a line inside one)
+/// anywhere from the list down rules chips out. The list is numbered `1.` (or `1)`) upwards
+/// without gaps, with at least two items. Items may carry indented detail lines, nested bullets or
+/// numbered sublists, and blank lines may sit between them. Anything else gives no suggestions:
+/// Radar never makes replies up.
 public func suggestedReplies(from message: String?) -> [SuggestedReply] {
+    suggestions(from: message).replies
+}
+
+/// The chips `suggestedReplies` offers, and whether they come from a list under a closing
+/// question rather than a list that ends the message.
+public struct Suggestions: Equatable, Sendable {
+    public let replies: [SuggestedReply]
+    /// Inferred from a question under the list: the list may be a report, not a menu, so these
+    /// chips need a click (where the label is seen), never a keyboard shortcut.
+    public let underClosingQuestion: Bool
+}
+
+/// `suggestedReplies`, with where the chips came from.
+public func suggestions(from message: String?) -> Suggestions {
+    let none = Suggestions(replies: [], underClosingQuestion: false)
     guard let message else {
-        return []
+        return none
     }
     let lines = message.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
-    let items = closingList(Array(lines.reversed().drop(while: isBlank)))
-    return isOrderedFromOne(items) && items.count >= 2 ? items : []
+    let flags = codeFlags(lines)
+    var bottomUp: [String] = []
+    for index in lines.indices.reversed() {
+        bottomUp.append(flags[index] ? codeLine : lines[index])
+    }
+    guard let list = withoutClosingLines(bottomUp) else {
+        return none
+    }
+    let items = closingList(list)
+    guard isOrderedFromOne(items), items.count >= 2 else {
+        return none
+    }
+    return Suggestions(replies: items, underClosingQuestion: containsProse(bottomUp.prefix(bottomUp.count - list.count)))
+}
+
+/// Reading up from the last line, drops the closing lines under the list: the lines from the
+/// first list item or indented line upwards. Nil when the close rules chips out: code, more than
+/// `maxClosingLines` lines of prose, or prose that asks nothing.
+func withoutClosingLines(_ bottomUp: [String]) -> [String]? {
+    var prose = 0
+    var asks = false
+    for (index, line) in bottomUp.enumerated() {
+        if line == codeLine {
+            return nil
+        }
+        if listItem(line) != nil || (!isBlank(line) && indentation(line) > 0) {
+            return prose == 0 || asks ? Array(bottomUp[index...]) : nil
+        }
+        if isProse(line) {
+            prose += 1
+            asks = asks || isQuestion(line)
+        }
+        if prose > maxClosingLines {
+            return nil
+        }
+    }
+    return []
+}
+
+/// A line that counts as prose under a list: not blank, not decoration.
+func isProse(_ line: String) -> Bool {
+    !isBlank(line) && !isDecoration(withoutTrailingWhitespace(plainMarkdown(line)))
+}
+
+/// Whether any of `lines` is prose.
+func containsProse(_ lines: ArraySlice<String>) -> Bool {
+    for line in lines where isProse(line) {
+        return true
+    }
+    return false
+}
+
+/// A line that asks something: it ends in `?` once markdown syntax is gone.
+func isQuestion(_ line: String) -> Bool {
+    trimmed(Substring(plainMarkdown(line))).hasSuffix("?")
 }
 
 /// Walks up from the last line, collecting the top-level items of the closing list.

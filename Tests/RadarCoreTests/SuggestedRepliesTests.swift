@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 22/22 mutants on 2026-11-19 (SuggestedReplies.swift)
+// MUTATION-VERIFIED: killed 33/33 mutants on 2026-12-04 (SuggestedReplies.swift); Muter killed 28, the 5 it reported as survived fail these tests when applied by hand
 import PropertyBased
 @testable import RadarCore
 import Testing

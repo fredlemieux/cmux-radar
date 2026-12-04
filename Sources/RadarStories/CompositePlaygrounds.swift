@@ -27,10 +27,11 @@ private struct SessionCardPlayground: View {
     @State private var expired = false
     @State private var progress = 0.42
     @State private var draft = ""
+    @State private var expanded = false
 
     var body: some View {
         PlaygroundLayout(scheme: scheme, zoom: zoom, previewSize: CGSize(width: 468, height: 320)) {
-            SessionCard(model, draft: $draft, actions: .logging(to: context))
+            SessionCard(model, draft: $draft, expanded: $expanded, actions: .logging(to: context))
         } controls: {
             StatusPicker(title: "Status", status: $status)
             TextField("Name", text: $name)

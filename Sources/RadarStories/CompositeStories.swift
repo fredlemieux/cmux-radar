@@ -4,7 +4,7 @@ internal import SwiftUI
 
 nonisolated extension Stories {
     /// docs/design/components.md §4, Molecules.
-    static let molecules: [Story] = sessionHeader + questionBlock + replyChips + replyField + permissionBar + idleRow
+    static let molecules: [Story] = sessionHeader + summaryBlock + questionBlock + replyChips + replyField + permissionBar + idleRow
 
     /// docs/design/components.md §4, Organisms.
     static let organisms: [Story] = sessionCard + popoverChrome + sessionList + menuBarIcon + radarOrganisms
@@ -27,6 +27,23 @@ nonisolated extension Stories {
         },
         Story(.molecules, "SessionHeader", "Long name truncates", size: row) { _ in
             SessionHeader(name: "a-very-long-session-name-that-will-not-fit", location: "~/code/somewhere/deep", age: "9m", status: .idle)
+        },
+    ]
+
+    private static let summaryBlock: [Story] = [
+        Story(.molecules, "SummaryBlock", "Collapsed", size: CGSize(width: cardWidth, height: 64)) { _ in
+            StateHost(false) { expanded in
+                SummaryBlock(SampleSessions.afterLongReply.summary ?? "", detail: SampleSessions.afterLongReply.detail, expanded: expanded)
+            }
+        },
+        // Hosted: ImageRenderer can't draw a ScrollView's content.
+        Story(.molecules, "SummaryBlock", "Expanded", size: CGSize(width: cardWidth, height: 230), usesAppKitControls: true) { _ in
+            StateHost(true) { expanded in
+                SummaryBlock(SampleSessions.afterLongReply.summary ?? "", detail: SampleSessions.afterLongReply.detail, expanded: expanded)
+            }
+        },
+        Story(.molecules, "SummaryBlock", "Nothing to expand", size: CGSize(width: cardWidth, height: 64)) { _ in
+            SummaryBlock("Asking to use Bash.", expanded: .constant(false))
         },
     ]
 
@@ -135,10 +152,16 @@ nonisolated extension Stories {
         card("Permission expired", SampleSessions.permissionExpired, height: 190),
         card("Working", SampleSessions.working, height: 120),
         card("Idle", SampleSessions.idle, height: 70),
+        card("Reply collapsed", SampleSessions.afterLongReply, height: 140),
+        card("Reply expanded", SampleSessions.afterLongReply, height: 330, expanded: true),
+        card("Decorated reply expanded", SampleSessions.afterDecoratedReply, height: 200, expanded: true),
+        card("Options under a closing line", SampleSessions.optionsUnderClosingLine, height: 200),
+        card("Reply with code expanded", SampleSessions.commandToApprove, height: 260, expanded: true),
     ]
 
-    private static func card(_ name: String, _ session: SessionCardModel, height: CGFloat) -> Story {
-        let hasField = session.status == .waiting && session.canReply
+    private static func card(_ name: String, _ session: SessionCardModel, height: CGFloat, expanded: Bool = false) -> Story {
+        // A reply field, or an expanded summary's ScrollView: both need the hosted renderer.
+        let hasField = session.status == .waiting && session.canReply || expanded
         return Story(
             .organisms,
             "SessionCard",
@@ -146,7 +169,11 @@ nonisolated extension Stories {
             size: CGSize(width: cardWidth + 32, height: height),
             usesAppKitControls: hasField,
         ) { context in
-            StateHost("") { draft in SessionCard(session, draft: draft, actions: .logging(to: context)) }
+            StateHost("") { draft in
+                StateHost(expanded) { isExpanded in
+                    SessionCard(session, draft: draft, expanded: isExpanded, actions: .logging(to: context))
+                }
+            }
         }
     }
 

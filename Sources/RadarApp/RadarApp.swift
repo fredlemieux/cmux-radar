@@ -12,7 +12,12 @@ struct RadarApp: App {
 
     /// Connects at launch, not when the popover first opens (its content only exists while open).
     init() {
-        let store = RadarStore(client: CmuxClient(socketPaths: discoverSocketPaths), home: NSHomeDirectory(), activateCmux: openCmux)
+        let store = RadarStore(
+            client: CmuxClient(socketPaths: discoverSocketPaths),
+            home: NSHomeDirectory(),
+            summaryLine: summaryLineFromDefaults(),
+            activateCmux: openCmux,
+        )
         store.start()
         _store = State(initialValue: store)
     }

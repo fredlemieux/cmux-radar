@@ -53,6 +53,20 @@ enum CardOrderTests {
             #expect(order([waiting("claude-b", since: 5), waiting("claude-a", since: 5)]) == ["claude-a", "claude-b"])
         }
 
+        @Test func `lists ids in the order cards are built in, without building them`() {
+            var idle = waiting("claude-c", since: nil)
+            idle.pending = nil
+            idle.state = .idle
+            var ended = waiting("claude-d", since: nil)
+            ended.state = .ended
+            let sessions = [idle, waiting("claude-b", since: 5), ended, waiting("claude-a", since: 9)]
+            var state = RadarState()
+            for session in sessions {
+                state.sessions[session.id] = session
+            }
+            #expect(cardOrder(state) == order(sessions))
+        }
+
         @Test func `puts decisions before plain waiting`() {
             var plain = waiting("claude-a", since: nil)
             plain.pending = nil

@@ -8,6 +8,8 @@ public struct SessionActions {
     public var always: (_ sessionID: String) -> Void
     public var deny: (_ sessionID: String) -> Void
     public var jump: (_ sessionID: String) -> Void
+    /// The card's summary expanded or collapsed: it and the cards below it moved under the pointer.
+    public var resized: (_ sessionID: String) -> Void
 
     public init(
         reply: @escaping (String, String) -> Void,
@@ -16,6 +18,7 @@ public struct SessionActions {
         always: @escaping (String) -> Void,
         deny: @escaping (String) -> Void,
         jump: @escaping (String) -> Void,
+        resized: @escaping (String) -> Void = { _ in },
     ) {
         self.reply = reply
         self.pick = pick
@@ -23,6 +26,7 @@ public struct SessionActions {
         self.always = always
         self.deny = deny
         self.jump = jump
+        self.resized = resized
     }
 
     /// Does nothing. For previews and snapshots.
@@ -32,16 +36,19 @@ public struct SessionActions {
 }
 
 /// One session. The body depends on the status: question + replies, permission, progress or idle.
+/// Whether its summary is expanded belongs to the container, like the reply draft.
 public struct SessionCard: View {
     let session: SessionCardModel
     let actions: SessionActions
     @Binding var draft: String
+    @Binding var expanded: Bool
 
     @Environment(\.radarTheme) private var theme
 
-    public init(_ session: SessionCardModel, draft: Binding<String>, actions: SessionActions) {
+    public init(_ session: SessionCardModel, draft: Binding<String>, expanded: Binding<Bool>, actions: SessionActions) {
         self.session = session
         _draft = draft
+        _expanded = expanded
         self.actions = actions
     }
 
@@ -74,12 +81,7 @@ public struct SessionCard: View {
 
     @ViewBuilder private var content: some View {
         if let summary = session.summary {
-            Text(summary)
-                .font(theme.type.body)
-                .foregroundStyle(theme.color(\.textSecondary))
-                .lineSpacing(theme.type.bodyLineSpacing)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
+            SummaryBlock(summary, detail: session.detail, expanded: $expanded)
         }
         switch session.status {
         case .waiting:
