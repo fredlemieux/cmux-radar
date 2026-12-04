@@ -5,6 +5,7 @@
 struct ReplyLine: Equatable {
     let text: String
     let isCode: Bool
+    var isHeading = false
 }
 
 /// Label words a decoration line may carry beside its rule: a rule beside a short label, such as
@@ -39,7 +40,7 @@ func proseLines(_ line: String) -> [ReplyLine] {
     if isDecoration(text) {
         return [blank]
     }
-    let prose = ReplyLine(text: text, isCode: false)
+    let prose = ReplyLine(text: text, isCode: false, isHeading: heading != nil)
     return heading == nil ? [prose] : [blank, prose, blank]
 }
 

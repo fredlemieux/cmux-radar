@@ -118,7 +118,7 @@ func appendBlock(_ lines: [String], isCode: Bool, to blocks: inout [ReplyBlock])
 }
 
 /// The last line ending in `?` within the last `questionParagraphs` paragraphs, trimmed. Code
-/// never counts.
+/// and headings never count: a heading such as "Why did the build fail?" titles an answer.
 func lastQuestion(_ lines: [ReplyLine]) -> String? {
     var paragraphs = 0
     var inParagraph = false
@@ -130,7 +130,7 @@ func lastQuestion(_ lines: [ReplyLine]) -> String? {
         } else if paragraphs < questionParagraphs {
             inParagraph = true
             let candidate = trimmed(Substring(text))
-            if candidate.hasSuffix("?") {
+            if candidate.hasSuffix("?"), !line.isHeading {
                 return String(candidate)
             }
         }

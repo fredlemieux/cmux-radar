@@ -56,6 +56,11 @@ struct CardSummaryTests {
             #expect(cardSummary(of: "Why?\n\nOne.\n\nTwo.\n\nThree.") == "Three.")
         }
 
+        @Test func `ignores a question in a heading`() {
+            let reply = "## Why did the build fail?\n\nThe cache key ignored the lockfile.\n\nFixed and covered by a test."
+            #expect(cardSummary(of: reply) == "Fixed and covered by a test.")
+        }
+
         @Test func `ignores a question in code`() {
             #expect(cardSummary(of: "Done.\n```\nok?\n```") == "Done.")
         }
