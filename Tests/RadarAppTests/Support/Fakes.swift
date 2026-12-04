@@ -45,47 +45,46 @@ final class FakeTransport: CmuxTransport {
     }
 }
 
-/// Holds a read until the test opens it, and tells the test when the read has arrived. Both waits
-/// give up after `limit`, recording an issue, so a read that never comes fails the test by name
-/// instead of hanging it (and a mutant that stops the read is caught within seconds).
+/// Holds a call until the test opens it, and tells the test when the call has arrived.
+///
+/// The gate runs the work that should reach it (`run`), so `arrival` can tell "not yet" from
+/// "never": if the work finishes without reaching the gate, `arrival` records an issue and returns,
+/// and the test fails by name instead of hanging. No clock is involved, so a busy main actor (the
+/// snapshot tests share it on CI) slows the test down but never fails it.
 final class Gate: Sendable {
-    private let arrivals = AsyncStream<Void>.makeStream()
-    private let releases = AsyncStream<Void>.makeStream()
-    private let limit: Duration
-
-    init(limit: Duration = .seconds(5)) {
-        self.limit = limit
+    private enum Signal {
+        case arrived
+        case finished
     }
+
+    private let signals = AsyncStream<Signal>.makeStream()
+    private let releases = AsyncStream<Void>.makeStream()
 
     /// Called by the fake: reports arrival, then waits to be let through.
     func pass() async {
-        arrivals.continuation.yield()
-        await first(of: releases.stream, or: "the test never opened the gate")
-    }
-
-    func arrival() async {
-        await first(of: arrivals.stream, or: "the gated read never arrived")
-    }
-
-    private func first(of stream: AsyncStream<Void>, or failure: Comment) async {
-        let limit = limit
-        let arrived = await withTaskGroup(of: Bool.self) { group in
-            group.addTask {
-                for await _ in stream {
-                    return true
-                }
-                return false
-            }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return false
-            }
-            let first = await group.next() ?? false
-            group.cancelAll()
-            return first
+        signals.continuation.yield(.arrived)
+        for await _ in releases.stream {
+            return
         }
-        if !arrived {
-            Issue.record(failure)
+    }
+
+    /// Starts the work that should reach the gate.
+    @MainActor
+    func run(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let signals = signals.continuation
+        return Task { @MainActor in
+            await work()
+            signals.yield(.finished)
+        }
+    }
+
+    /// Waits for the call to arrive, or for `run`'s work to finish without it.
+    func arrival() async {
+        for await signal in signals.stream {
+            if signal == .finished {
+                Issue.record("the gated call never arrived")
+            }
+            return
         }
     }
 
@@ -106,17 +105,21 @@ final class FakeStateReader: CmuxStateReader {
     /// What the agent checks answer, in turn (the last repeats); no real process is ever looked at.
     private let checks: OSAllocatedUnfairLock<[AgentCheck]>
     private let agentChecks = OSAllocatedUnfairLock<[String]>(initialState: [])
+    /// When set, the first agent check waits at it (after taking its answer).
+    private let checkGate: Gate?
 
     init(
         paths: [SessionID: String]? = [:],
         transcripts: [String: [TranscriptText]] = [:],
         gate: Gate? = nil,
         agent checks: [AgentCheck] = [.running],
+        checkGate: Gate? = nil,
     ) {
         self.paths = paths
         texts = OSAllocatedUnfairLock(initialState: transcripts)
         self.gate = gate
         self.checks = OSAllocatedUnfairLock(initialState: checks)
+        self.checkGate = checkGate
     }
 
     /// Each agent check, as `session in surface`, in order.
@@ -125,12 +128,19 @@ final class FakeStateReader: CmuxStateReader {
     }
 
     func agentCheck(_ id: SessionID, typingInto surfaceID: String) async -> AgentCheck {
-        agentChecks.withLock { $0.append("\(id) in \(surfaceID)") }
-        return checks.withLock { checks in
+        let first = agentChecks.withLock { checked in
+            checked.append("\(id) in \(surfaceID)")
+            return checked.count == 1
+        }
+        let answer = checks.withLock { checks in
             let answer = checks.first ?? .unconfirmed
             checks = checks.count > 1 ? Array(checks.dropFirst()) : checks
             return answer
         }
+        if first, let checkGate {
+            await checkGate.pass()
+        }
+        return answer
     }
 
     /// The paths of every transcript read, in order.

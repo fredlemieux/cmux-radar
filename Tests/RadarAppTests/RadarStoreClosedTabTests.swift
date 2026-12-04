@@ -60,7 +60,6 @@ private func finishedTurn(_ radar: RadarStore) async {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
 enum RadarStoreClosedTabTests {
     @MainActor
     struct WhenATabCloses {
@@ -104,7 +103,7 @@ enum RadarStoreClosedTabTests {
             let radar = store(trees: [onlyWeb, both], gates: ["system.tree": gate])
             await radar.handle(ack(nextSeq: 1, boot: "b1"))
             await radar.handle(prompted(seq: 1))
-            let pass = Task { await radar.resolveQueuedText() }
+            let pass = gate.run { await radar.resolveQueuedText() }
             await gate.arrival()
             await radar.handle(ack(nextSeq: 1, boot: "b2"))
             await radar.handle(prompted(seq: 1))
