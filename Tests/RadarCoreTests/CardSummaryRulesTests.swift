@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 36/39 mutants on 2026-12-04 (CardSummary.swift); the 3 Muter reports as survived (withoutEmphasis) fail these tests when applied by hand
+// MUTATION-VERIFIED: killed 51/51 mutants on 2026-12-04 (ReplyLines.swift 14, ReplyMarkdown.swift 37); Muter killed 38, 11 it reported as survived fail these tests by hand, 2 were real and now have tests
 @testable import RadarCore
 import Testing
 

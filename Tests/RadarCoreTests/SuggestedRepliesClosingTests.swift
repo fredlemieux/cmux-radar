@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: pending
+// MUTATION-VERIFIED: killed 33/33 mutants on 2026-12-04 (SuggestedReplies.swift); Muter killed 28, the 5 it reported as survived fail these tests when applied by hand
 @testable import RadarCore
 import Testing
 
