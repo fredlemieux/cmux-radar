@@ -81,6 +81,7 @@ enum PendingDecision {
 | `notification.created` titled "Waiting" for a known surface | `waiting` (fallback when hooks are missing) |
 | `waiting` with no activity for > 2 h (configurable) | `idle` |
 | `agent.hook.SessionEnd` | `ended`; hidden after 10 min |
+| A complete `system.tree` read that no longer lists the session's surface | `ended` (the tab closed without a `SessionEnd` Radar saw) |
 | Pending item older than 120 s with no resolution | state stays, card shows "answer in terminal" and offers Jump |
 
 `reduce(state, event) -> state` is a pure function. Everything else is side effects around it.
@@ -101,6 +102,13 @@ In code (`Sources/RadarCore`): adapters decode cmux frames into `RadarEvent`s, a
   - A prompt, tool or decision event creates an unseen session.
   - A Stop for an unseen session is ignored (bootstrap discovers existing ones), so a late Stop never makes a ghost card.
   - Only a new prompt revives an ended session.
+- **Closed tabs.** cmux 0.64.22 answers `surface.send_text` with "Surface is not a terminal" (`invalid_params`) when the surface id is no longer in its workspace, i.e. the tab was closed (`TerminalController.swift`, `surface.send_text`). A tab can close without Radar seeing `SessionEnd`, so every `system.tree` read (the one that fetches titles) also lists the live surfaces (`surfacesListed`):
+  - A session whose surface isn't listed is `ended`, so its card is hidden like any ended session. Ended, not removed: the ended state keeps the rules above, so a late Stop or replayed tool event can't make it a ghost card, and a new prompt revives it in the tab it resumed in.
+  - It keeps its last activity time, because Radar can't tell when the tab closed. A session idle for longer than 10 min disappears on the next tick; a recent one stays hidden in state for the rest of the 10 min.
+  - Only a successful, complete read counts. A failed call, a window, workspace or pane without its list, a surface without an id, or a tree with no surfaces at all changes nothing. A pane's `surface_ids` count as listed too.
+  - A session without a surface is never judged. Neither is a session with an event later in the stream than the read was asked at (the highest `seq` applied then), because its tab may be newer than the tree.
+  - If a reply still meets a closed tab, the notice says so ("That tab is closed. Jump or open cmux to find the session.") instead of cmux's raw error.
+- **Exited agents.** A session marked `agentExited` (see §4, `reply`) keeps its state but can't be typed into; any fresh agent event (prompt, tool, decision, Stop) clears the mark, because it shows the agent is running.
 - **Feed replies** name the `request_id` shown on the card and are refused unless that decision is still the open one. They stop `replyMargin` (5 s) before the 120 s timeout, so a reply in flight still lands.
 - `Session.pendingSince` records when the open decision arrived. Ageing (`.tick`) keeps `updatedAt`, because it is the last activity, not the last state change.
 
@@ -124,13 +132,15 @@ Known v1 limits:
 
 | Action | Allowed when | Implementation |
 |---|---|---|
-| `reply(text)` | `waiting` or `idle`, and `surfaceID != nil` | Re-check state right before sending. `surface.send_text` then `surface.send_key enter`. Never sends while `working` (the text would land mid-turn). |
+| `reply(text)` | `waiting` or `idle`, `surfaceID != nil`, and the agent process is confirmed running | Re-check state right before sending. `surface.send_text` then `surface.send_key enter`. Never sends while `working` (the text would land mid-turn). Never sends unless the agent is running (below). |
 | `allow(.once / .always)`, `deny` | `needsPermission`, pending not expired | `feed.permission.reply { request_id, mode }`. cmux takes no deny message, so `RadarAction.deny`'s `message` is dropped until it does. |
 | `answer(choices)` | `needsAnswer` | `feed.question.reply { request_id, selections }`. `selections` holds one string per question, in order: the chosen options' **labels**, not their ids, joined with `", "` for a multi-select question. cmux writes them into Claude's AskUserQuestion answers by position (`claudeAskUserQuestionInput` in the CLI); its Feed panel and TUI send the same. Option ids are cmux's (`opt0`, `opt1`… per question), so they repeat across questions. `SessionAction.answer(choices:)` therefore carries one list of option ids per question, by position, and Radar sends nothing when a choice is empty or names an option its question doesn't list. |
 | `approvePlan(mode)` / `rejectPlan(feedback)` | `needsPlanApproval` | `feed.exit_plan.reply { request_id, mode, feedback? }`; reject is mode `deny` |
 | `jump()` | always | `feed.jump { workstream_id }` (the session id), else focus the surface |
 
 Parameters verified against cmux source (0.64.22).
+
+**The agent must be running before Radar types.** A reply (typed text or a numbered chip) lands in the tab. If the agent has exited, the tab is back at a shell prompt and the text would run as a command. So, right before typing, Radar reads the session's `pid`, `pidStartSeconds` and `pidStartMicroseconds` from `~/.cmuxterm/claude-hook-sessions.json` and checks that a process with that pid is running and started at that exact time (`proc_pidinfo` `PROC_PIDTBSDINFO`), so a reused pid doesn't count. This matches how cmux identifies an agent process (`AgentPIDProcessIdentity`, and the record checks in `RestorableAgentSession.swift`). It fails closed: no record (including any non-Claude session), a record out of range, an unreadable file or a process that isn't running all send nothing. The notice says "That agent has exited, so Radar won't type into its tab. Jump to see it.", and the session is marked `agentExited`, so its card offers Jump only until the agent is heard from again. Feed answers don't type into the tab and aren't checked.
 
 ### Suggested replies (v1, no LLM)
 
