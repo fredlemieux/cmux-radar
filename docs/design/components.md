@@ -179,7 +179,7 @@ The Radar skin is a `Theme` (`Theme.radar`): a phosphor palette that is identica
 
 - Every `IconButton` has an accessibility label. Status dots carry the status name as their accessibility value.
 - Cards are accessibility containers labelled "‹name›, ‹status›".
-- All actions are reachable by keyboard (implemented in `SessionList`, mapping tested in `KeyCommandTests`): ⇥ moves focus between cards (focused card gets a ring), ⌘1–9 sends that quick reply on the focused card (only when it can take a reply), ⌥⏎ jumps to its tab.
+- All actions are reachable by keyboard (implemented in `SessionList`, mapping tested in `KeyCommandTests`): ⇥ moves focus between cards (focused card gets a ring), ⌘1–9 sends that quick reply on the focused card (only when it can take a reply, and only for chips with shortcuts: `repliesHaveShortcuts` is false for chips inferred under a closing question, which are click only), ⌥⏎ jumps to its tab.
 - Buttons whose titles show shortcut glyphs carry glyph-free accessibility labels.
 - Reduce Motion disables the pulse.
 

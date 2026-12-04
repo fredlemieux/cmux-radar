@@ -98,7 +98,7 @@ cmux applies the change straight away and Radar retries every few seconds, so th
 | Works | Notes |
 |---|---|
 | Live session list | Read from cmux's event stream. On launch Radar replays the events cmux still holds, so recently active sessions show up straight away. Statuses: working, waiting, idle; ended sessions are hidden. |
-| Names and text | Each card is named after its cmux tab and summarises the agent's last reply, read from the session's transcript when it appears and after each turn. The summary is the reply's last paragraph, where the ask or the result usually is (see [Card summaries](#card-summaries)); click it to read the whole reply. A numbered list that ends a reply, or sits under a closing question, offers its items as chips. |
+| Names and text | Each card is named after its cmux tab and summarises the agent's last reply, read from the session's transcript when it appears and after each turn. The summary is the reply's last paragraph, where the ask or the result usually is (see [Card summaries](#card-summaries)); click it to read the whole reply. A numbered list that ends a reply, or sits under a closing question, offers its items as chips. Chips from a list under a closing question are click only: ⌘1–9 doesn't send them. |
 | Permission requests | Allow (once), Always and Deny, sent through cmux Feed, with a countdown until Feed stops waiting. |
 | Questions | A single question shows its options as chips; picking one answers it. A decision with several questions is answered in the terminal (Jump). |
 | Plans | Allow or Always approves the plan (cmux's `manual` mode, so edits still ask); Deny rejects it. |
