@@ -81,7 +81,7 @@ enum PendingDecision {
 | `notification.created` titled "Waiting" for a known surface | `waiting` (fallback when hooks are missing) |
 | `waiting` with no activity for > 2 h (configurable) | `idle` |
 | `agent.hook.SessionEnd` | `ended`; hidden after 10 min |
-| A complete `system.tree` read that no longer lists the session's surface | `ended` (the tab closed without a `SessionEnd` Radar saw) |
+| A complete `system.tree` read that no longer lists the session's surface | `ended`, inferred (the tab closed without a `SessionEnd` Radar saw); any later agent event brings it back |
 | Pending item older than 120 s with no resolution | state stays, card shows "answer in terminal" and offers Jump |
 
 `reduce(state, event) -> state` is a pure function. Everything else is side effects around it.
@@ -102,15 +102,14 @@ In code (`Sources/RadarCore`): adapters decode cmux frames into `RadarEvent`s, a
   - A prompt, tool or decision event creates an unseen session.
   - A Stop for an unseen session is ignored (bootstrap discovers existing ones), so a late Stop never makes a ghost card.
   - Only a new prompt revives an ended session.
-- **Closed tabs.** cmux 0.64.22 answers `surface.send_text` with "Surface is not a terminal" (`invalid_params`) when the surface id is no longer in its workspace, i.e. the tab was closed (`TerminalController.swift`, `surface.send_text`). A tab can close without Radar seeing `SessionEnd`, so every `system.tree` read (the one that fetches titles) also lists the live surfaces (`surfacesListed`):
-  - A session whose surface isn't listed is `ended`, so its card is hidden like any ended session. Ended, not removed: the ended state keeps the rules above, so a late Stop or replayed tool event can't make it a ghost card, and a new prompt revives it in the tab it resumed in.
-  - It keeps its last activity time, because Radar can't tell when the tab closed. A session idle for longer than 10 min disappears on the next tick; a recent one stays hidden in state for the rest of the 10 min.
-  - Only a successful, complete read counts. A failed call, a window, workspace or pane without its list, a surface without an id, or a tree with no surfaces at all changes nothing. A pane's `surface_ids` count as listed too.
-  - A session without a surface is never judged. Neither is a session with an event later in the stream than the read was asked at (the highest `seq` applied then), because its tab may be newer than the tree.
+- **Closed tabs.** cmux 0.64.22 answers `surface.send_text` with "Surface is not a terminal" (`invalid_params`) when the surface id is no longer in its workspace, i.e. the tab was closed (`TerminalController.swift:5466`). A tab can close without Radar seeing `SessionEnd`, so every `system.tree` read (the one that fetches titles) also lists the live surfaces (`surfacesListed`):
+  - A session whose surface isn't listed is `ended`, so its card is hidden like any ended session. It is marked as ended by inference (`endedByMissingTab`) and takes the read's stream position.
+  - That end is a guess, not the agent's word, so any agent event from after the read (prompt, tool, decision or Stop) brings the session back, in the tab the event came from. A decision never goes unseen because a read missed a tab. A late or replayed event from before the read can't make a ghost card.
+  - It keeps its last activity time, because Radar can't tell when the tab closed. A session idle for longer than 10 min disappears on the next tick.
+  - Only a successful, complete read counts. A failed call, a window, workspace or pane without its list, a surface without an id, or a tree with no surfaces at all changes nothing. A pane's `surface_ids` are merged in; cmux builds them from the same pane tabs as `surfaces`, so today they add nothing.
+  - A session without a surface, or one already ended, is never judged. Neither is a session with an event later in the stream than the read was asked at (the highest `seq` applied then), because its tab may be newer than the tree. A read asked for before a cmux restart or a bootstrap is dropped, because its stream positions belong to another boot or predate sessions Radar has since learnt about.
   - If a reply still meets a closed tab, the notice says so ("That tab is closed. Jump or open cmux to find the session.") instead of cmux's raw error.
-- **Exited agents.** A session marked `agentExited` (see §4, `reply`) keeps its state but can't be typed into; any fresh agent event (prompt, tool, decision, Stop) clears the mark, because it shows the agent is running.
-- **Feed replies** name the `request_id` shown on the card and are refused unless that decision is still the open one. They stop `replyMargin` (5 s) before the 120 s timeout, so a reply in flight still lands.
-- `Session.pendingSince` records when the open decision arrived. Ageing (`.tick`) keeps `updatedAt`, because it is the last activity, not the last state change.
+- **Typing blocked.** `typingBlocked` makes a card Jump only. It is set when a reply is refused (§4, `reply`) and by an agent event from a different tab than the session's (`claude --resume` elsewhere: the session's tab no longer has the agent). An event from the session's own tab clears it. A refusal doesn't mark a session that was heard from while the check ran. The mark only drives the card; the safety gate is the check before every reply.
 
 Known v1 limits:
 
@@ -132,7 +131,7 @@ Known v1 limits:
 
 | Action | Allowed when | Implementation |
 |---|---|---|
-| `reply(text)` | `waiting` or `idle`, `surfaceID != nil`, and the agent process is confirmed running | Re-check state right before sending. `surface.send_text` then `surface.send_key enter`. Never sends while `working` (the text would land mid-turn). Never sends unless the agent is running (below). |
+| `reply(text)` | `waiting` or `idle`, `surfaceID != nil`, not `typingBlocked`, and the agent is confirmed in the foreground of that tab | Re-check state right before sending. `surface.send_text` then `surface.send_key enter`. Never sends while `working` (the text would land mid-turn). Never types unless the agent check passes (below), and checks again before Enter. |
 | `allow(.once / .always)`, `deny` | `needsPermission`, pending not expired | `feed.permission.reply { request_id, mode }`. cmux takes no deny message, so `RadarAction.deny`'s `message` is dropped until it does. |
 | `answer(choices)` | `needsAnswer` | `feed.question.reply { request_id, selections }`. `selections` holds one string per question, in order: the chosen options' **labels**, not their ids, joined with `", "` for a multi-select question. cmux writes them into Claude's AskUserQuestion answers by position (`claudeAskUserQuestionInput` in the CLI); its Feed panel and TUI send the same. Option ids are cmux's (`opt0`, `opt1`… per question), so they repeat across questions. `SessionAction.answer(choices:)` therefore carries one list of option ids per question, by position, and Radar sends nothing when a choice is empty or names an option its question doesn't list. |
 | `approvePlan(mode)` / `rejectPlan(feedback)` | `needsPlanApproval` | `feed.exit_plan.reply { request_id, mode, feedback? }`; reject is mode `deny` |
@@ -140,7 +139,14 @@ Known v1 limits:
 
 Parameters verified against cmux source (0.64.22).
 
-**The agent must be running before Radar types.** A reply (typed text or a numbered chip) lands in the tab. If the agent has exited, the tab is back at a shell prompt and the text would run as a command. So, right before typing, Radar reads the session's `pid`, `pidStartSeconds` and `pidStartMicroseconds` from `~/.cmuxterm/claude-hook-sessions.json` and checks that a process with that pid is running and started at that exact time (`proc_pidinfo` `PROC_PIDTBSDINFO`), so a reused pid doesn't count. This matches how cmux identifies an agent process (`AgentPIDProcessIdentity`, and the record checks in `RestorableAgentSession.swift`). It fails closed: no record (including any non-Claude session), a record out of range, an unreadable file or a process that isn't running all send nothing. The notice says "That agent has exited, so Radar won't type into its tab. Jump to see it.", and the session is marked `agentExited`, so its card offers Jump only until the agent is heard from again. Feed answers don't type into the tab and aren't checked.
+**The agent must be in front of the tab before Radar types.** A reply (typed text or a numbered chip) lands in the tab. If the agent has exited, been suspended, or left that tab, the tab may be at a shell prompt and the text would run as a command. So, right before typing, Radar reads the session's record from `~/.cmuxterm/claude-hook-sessions.json` and the recorded process from the kernel (`proc_pidinfo` `PROC_PIDTBSDINFO`), and types only when all of these hold:
+
+- The record exists and is in range (a Claude session whose `pid`, `pidStartSeconds` and `pidStartMicroseconds` cmux recorded), checked the way cmux checks it before restoring a session (`RestorableAgentSession.swift:1179-1195`).
+- The record's `surfaceId` is the tab Radar types into, compared case-insensitively. cmux rewrites the record on every hook (`CLI/cmux.swift:1086-1108`), so after `claude --resume` in another tab it names that tab.
+- A process with that pid is running, is not a zombie, and started at exactly the recorded time, so a reused pid doesn't count. This is cmux's own process identity (`AgentPIDProcessIdentity.swift:14`, `CLI/cmux.swift:1149`).
+- It isn't stopped (`SSTOP`, e.g. Ctrl-Z), and its process group is the foreground group of its controlling terminal (`pbi_pgid == e_tpgid`, with a terminal). So a suspended agent, or another program in front of it, refuses.
+
+It fails closed: anything unknown sends nothing. The notice names what was found: the agent has exited, is suspended, isn't in the foreground, now runs in another tab, or can't be confirmed (no record, which includes any non-Claude session). The session is marked `typingBlocked`, so its card offers Jump only. The same check runs again right before `surface.send_key enter`; if it fails, Radar leaves the typed text unsent and says so. Feed answers don't type into the tab and aren't checked. Not covered: a terminal multiplexer such as tmux inside a cmux tab, whose own panes cmux can't see.
 
 ### Suggested replies (v1, no LLM)
 
@@ -263,6 +269,7 @@ Swift Testing, one behaviour per test, nested `@Suite`s per feature and scenario
 | `claude` CLI flags change, or `claude` isn't on the app's `PATH` (GUI apps get a minimal `PATH`) | Resolve the binary via a login shell (`zsh -lc 'command -v claude'`) once and cache it; feature-detect flags with `claude --help`; fall back to heuristic summaries. |
 | Socket access. cmux's default `automation.socketControlMode` is `cmuxOnly`, which only accepts processes started inside a cmux terminal (an ancestry check), so a menu bar app is refused. | Onboarding asks the user to pick **Automation mode** (same-user local clients, no ancestry check) or **Password mode** in cmux settings; the app detects the refusal and shows that instruction. Never edit the user's cmux settings for them. |
 | Socket auth (`CMUX_SOCKET_PASSWORD`) | Read the same sources the cmux CLI does; show a clear settings error. |
+| Remote-tmux workspaces: cmux lists the remote panes' ids in `system.tree` instead of the container's (RemoteTmuxControlTopology.swift:331-350). Unverified: whether hooks there report the container id as `surface_id`. If they do, each tree read ends that session and its next event brings it back. | Check against a real remote-tmux surface before relying on closed-tab hiding there. |
 
 ## 10. Open questions
 
