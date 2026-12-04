@@ -73,6 +73,7 @@ private func finishedTurn(_ radar: RadarStore) async {
 }
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 enum RadarStoreTextTests {
     @MainActor
     struct AfterATurnEnds {

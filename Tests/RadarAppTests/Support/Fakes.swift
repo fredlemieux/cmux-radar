@@ -4,15 +4,19 @@ import os
 @testable import RadarApp
 import RadarCmux
 import RadarCore
+import Testing
 
 /// A stand-in for cmux: answers each method with a scripted line and records every call.
 final class FakeTransport: CmuxTransport {
     private let replies: OSAllocatedUnfairLock<[String: [String]]>
     private let sent = OSAllocatedUnfairLock<[CmuxRequest]>(initialState: [])
+    /// The first call to one of these methods waits at its gate before answering.
+    private let gates: OSAllocatedUnfairLock<[String: Gate]>
 
     /// `replies[method]` answers that method's calls in turn; the last one repeats.
-    init(replies: [String: [String]]) {
+    init(replies: [String: [String]], gates: [String: Gate] = [:]) {
         self.replies = OSAllocatedUnfairLock(initialState: replies)
+        self.gates = OSAllocatedUnfairLock(initialState: gates)
     }
 
     var requests: [CmuxRequest] {
@@ -26,6 +30,9 @@ final class FakeTransport: CmuxTransport {
     func call(_ request: CmuxRequest) async throws -> String {
         sent.withLock { $0.append(request) }
         await Task.yield()
+        if let gate = gates.withLock({ $0.removeValue(forKey: request.method) }) {
+            await gate.pass()
+        }
         return replies.withLock { replies in
             let queue = replies[request.method] ?? [#"{"ok":true,"result":{}}"#]
             replies[request.method] = queue.count > 1 ? Array(queue.dropFirst()) : queue
@@ -38,22 +45,47 @@ final class FakeTransport: CmuxTransport {
     }
 }
 
-/// Holds a read until the test opens it, and tells the test when the read has arrived.
+/// Holds a read until the test opens it, and tells the test when the read has arrived. Both waits
+/// give up after `limit`, recording an issue, so a read that never comes fails the test by name
+/// instead of hanging it (and a mutant that stops the read is caught within seconds).
 final class Gate: Sendable {
     private let arrivals = AsyncStream<Void>.makeStream()
     private let releases = AsyncStream<Void>.makeStream()
+    private let limit: Duration
+
+    init(limit: Duration = .seconds(5)) {
+        self.limit = limit
+    }
 
     /// Called by the fake: reports arrival, then waits to be let through.
     func pass() async {
         arrivals.continuation.yield()
-        for await _ in releases.stream {
-            return
-        }
+        await first(of: releases.stream, or: "the test never opened the gate")
     }
 
     func arrival() async {
-        for await _ in arrivals.stream {
-            return
+        await first(of: arrivals.stream, or: "the gated read never arrived")
+    }
+
+    private func first(of stream: AsyncStream<Void>, or failure: Comment) async {
+        let limit = limit
+        let arrived = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await _ in stream {
+                    return true
+                }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        if !arrived {
+            Issue.record(failure)
         }
     }
 
