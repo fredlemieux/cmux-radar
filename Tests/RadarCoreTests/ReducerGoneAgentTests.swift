@@ -70,6 +70,11 @@ enum ReducerGoneAgentTests {
             #expect(next.sessions[api]?.updatedAt == epoch)
         }
 
+        @Test func `takes the read's stream position`() {
+            let next = reduce(radar(known()), listed(["SURFACE-2"], seq: 50))
+            #expect(next.sessions[api]?.lastSeq == 50)
+        }
+
         @Test func `revives the session when a new prompt arrives`() {
             let gone = reduce(radar(known()), listed(["SURFACE-2"]))
             let next = reduce(gone, .promptSubmitted(context("claude-api", surface: "SURFACE-2"), stamp: stamp(20)))
@@ -82,42 +87,103 @@ enum ReducerGoneAgentTests {
             #expect(next.sessions[api]?.surfaceID == "SURFACE-2")
         }
 
-        @Test func `a late Stop never brings the session back`() {
+        @Test func `a tool after the read brings the session back, because the agent is evidently there`() {
             let gone = reduce(radar(known()), listed(["SURFACE-2"]))
-            let next = reduce(gone, .stopped(context("claude-api"), stamp: stamp(20)))
+            let next = reduce(gone, .toolStarted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(20)))
+            #expect(next.sessions[api]?.state == .working)
+        }
+
+        @Test func `a decision after the read brings the session back asking`() {
+            let gone = reduce(radar(known()), listed(["SURFACE-2"]))
+            let next = reduce(gone, .decisionRequested(context("claude-api", surface: "SURFACE-1"), permission, stamp: stamp(20)))
+            #expect(next.sessions[api]?.state == .needsPermission)
+        }
+
+        @Test func `a Stop after the read brings the session back waiting`() {
+            let gone = reduce(radar(known()), listed(["SURFACE-2"]))
+            let next = reduce(gone, .stopped(context("claude-api", surface: "SURFACE-1"), stamp: stamp(20)))
+            #expect(next.sessions[api]?.state == .waiting)
+        }
+
+        @Test func `a Stop from the read's own position never brings the session back`() {
+            let gone = reduce(radar(known()), listed(["SURFACE-2"], seq: 15))
+            let next = reduce(gone, .stopped(context("claude-api", surface: "SURFACE-1"), stamp: stamp(15)))
+            #expect(next.sessions[api]?.state == .ended)
+        }
+
+        @Test func `leaves a session that already ended alone, so only a prompt revives it`() {
+            let ended = reduce(radar(known()), .sessionEnded(api, stamp: stamp(10)))
+            let missing = reduce(ended, listed(["SURFACE-2"], seq: 12))
+            let next = reduce(missing, .toolStarted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(20)))
+            #expect(next.sessions[api]?.state == .ended)
+        }
+
+        @Test func `a session that ended itself ignores a later tool`() {
+            let ended = reduce(radar(known()), .sessionEnded(api, stamp: stamp(10)))
+            let next = reduce(ended, .toolStarted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(20)))
             #expect(next.sessions[api]?.state == .ended)
         }
     }
 
-    struct WhenTheAgentHasExited {
-        @Test func `marks the session's agent as exited`() {
-            #expect(reduce(radar(known()), .agentExited(api)).sessions[api]?.agentExited == true)
+    struct WhenTypingIsRefused {
+        @Test func `blocks typing into the session`() {
+            #expect(reduce(radar(known()), .typingRefused(api, seq: 10)).sessions[api]?.typingBlocked == true)
         }
 
         @Test func `keeps the session's state`() {
-            #expect(reduce(radar(known()), .agentExited(api)).sessions[api]?.state == .idle)
+            #expect(reduce(radar(known()), .typingRefused(api, seq: 10)).sessions[api]?.state == .idle)
         }
 
         @Test func `ignores an unseen session`() {
-            #expect(reduce(RadarState(), .agentExited(api)).sessions.isEmpty)
+            #expect(reduce(RadarState(), .typingRefused(api, seq: 10)).sessions.isEmpty)
         }
 
-        @Test func `forgets the mark when a new prompt arrives`() {
-            let exited = reduce(radar(known()), .agentExited(api))
-            let next = reduce(exited, .promptSubmitted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(20)))
-            #expect(next.sessions[api]?.agentExited == false)
+        @Test func `leaves a session that was heard from during the check`() {
+            #expect(reduce(radar(known()), .typingRefused(api, seq: 9)).sessions[api]?.typingBlocked == false)
         }
 
-        @Test func `forgets the mark when a tool starts, because the agent is running`() {
-            let exited = reduce(radar(known(.waiting)), .agentExited(api))
-            let next = reduce(exited, .toolStarted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(20)))
-            #expect(next.sessions[api]?.agentExited == false)
+        @Test func `unblocks when the agent is heard from its own tab`() {
+            let blocked = reduce(radar(known()), .typingRefused(api, seq: 10))
+            let next = reduce(blocked, .promptSubmitted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(20)))
+            #expect(next.sessions[api]?.typingBlocked == false)
         }
 
-        @Test func `keeps the mark through a replayed prompt`() {
-            let exited = reduce(radar(known()), .agentExited(api))
-            let next = reduce(exited, .promptSubmitted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(5)))
-            #expect(next.sessions[api]?.agentExited == true)
+        @Test func `unblocks whatever the case of the surface id`() {
+            let blocked = reduce(radar(known()), .typingRefused(api, seq: 10))
+            let next = reduce(blocked, .toolStarted(context("claude-api", surface: "surface-1"), stamp: stamp(20)))
+            #expect(next.sessions[api]?.typingBlocked == false)
+        }
+
+        @Test func `keeps the block through an event that names no surface`() {
+            let blocked = reduce(radar(known(.waiting)), .typingRefused(api, seq: 10))
+            let next = reduce(blocked, .toolStarted(context("claude-api", surface: nil), stamp: stamp(20)))
+            #expect(next.sessions[api]?.typingBlocked == true)
+        }
+
+        @Test func `keeps the block through a replayed prompt`() {
+            let blocked = reduce(radar(known()), .typingRefused(api, seq: 10))
+            let next = reduce(blocked, .promptSubmitted(context("claude-api", surface: "SURFACE-1"), stamp: stamp(5)))
+            #expect(next.sessions[api]?.typingBlocked == true)
+        }
+    }
+
+    /// `claude --resume` in another tab: the session's hooks now come from a tab Radar won't type into.
+    struct WhenTheSessionResumesInAnotherTab {
+        @Test func `blocks typing into the old tab`() {
+            let next = reduce(radar(known(.waiting)), .promptSubmitted(context("claude-api", surface: "SURFACE-2"), stamp: stamp(20)))
+            #expect(next.sessions[api]?.typingBlocked == true)
+        }
+
+        @Test func `keeps the old tab as the session's surface`() {
+            let next = reduce(radar(known(.waiting)), .promptSubmitted(context("claude-api", surface: "SURFACE-2"), stamp: stamp(20)))
+            #expect(next.sessions[api]?.surfaceID == "SURFACE-1")
+        }
+
+        @Test func `never brings back the reply field once its turn ends`() {
+            let refused = reduce(radar(known(.waiting)), .typingRefused(api, seq: 10))
+            let resumed = reduce(refused, .promptSubmitted(context("claude-api", surface: "SURFACE-2"), stamp: stamp(20)))
+            let next = reduce(resumed, .stopped(context("claude-api", surface: "SURFACE-2"), stamp: stamp(30)))
+            #expect(next.sessions[api].map { isAllowed(.reply("ok"), on: $0, now: epoch) } == false)
         }
     }
 }

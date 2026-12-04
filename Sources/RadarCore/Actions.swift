@@ -38,11 +38,11 @@ public func isAllowed(_ action: SessionAction, on session: Session, now: Date, p
 }
 
 /// Typing lands in the terminal, so only between turns and only with a surface to type into.
-/// Never while working: the text would arrive mid-turn. Never once the agent has exited: the tab
-/// is back at a shell prompt, which would run the text as a command.
+/// Never while working: the text would arrive mid-turn. Never while typing is blocked: the tab may
+/// be at a shell prompt, which would run the text as a command.
 func canType(into session: Session) -> Bool {
     let betweenTurns = session.state == .waiting || session.state == .idle
-    return betweenTurns && session.surfaceID != nil && !session.agentExited
+    return betweenTurns && session.surfaceID != nil && !session.typingBlocked
 }
 
 /// A Feed reply needs that very decision to be the open one, in the matching state, and still

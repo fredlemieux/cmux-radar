@@ -26,10 +26,11 @@ public enum RadarEvent: Equatable, Sendable {
     /// stream was at `seq`. A session whose surface isn't listed lost its tab without a
     /// `SessionEnd` Radar saw, so it ends.
     case surfacesListed(surfaceIDs: Set<String>, seq: UInt64)
-    /// Radar couldn't confirm the session's agent process is still running (it exited, its pid was
-    /// reused, or cmux has no record of it). Typing would land in a shell, so the session is Jump
-    /// only until its agent is heard from again.
-    case agentExited(SessionID)
+    /// A reply was refused because Radar couldn't confirm the session's agent is in the foreground
+    /// of the tab it types into (it exited, was suspended, moved to another tab, or has no record).
+    /// The session shows Jump only, unless an event later than `seq` (the session's position when
+    /// the check began) already showed the agent in its tab. Every reply checks again regardless.
+    case typingRefused(SessionID, seq: UInt64)
     /// `agent.hook.SessionEnd`.
     case sessionEnded(SessionID, stamp: Stamp)
     /// The cmux tab title, from `notification.list`.

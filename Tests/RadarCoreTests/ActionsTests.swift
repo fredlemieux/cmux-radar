@@ -25,10 +25,10 @@ enum IsAllowedTests {
             #expect(!isAllowed(.reply("ok"), on: session("s", .waiting, surface: nil), now: epoch))
         }
 
-        @Test func `is refused once the agent has exited, because the tab is back at a shell`() {
-            var exited = session("s", .idle)
-            exited.agentExited = true
-            #expect(!isAllowed(.reply("ok"), on: exited, now: epoch))
+        @Test func `is refused while typing is blocked, because the tab may be at a shell`() {
+            var blocked = session("s", .idle)
+            blocked.typingBlocked = true
+            #expect(!isAllowed(.reply("ok"), on: blocked, now: epoch))
         }
 
         @Test func `is refused while a decision is open`() {
