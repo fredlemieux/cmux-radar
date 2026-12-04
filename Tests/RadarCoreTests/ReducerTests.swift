@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 28/28 mutants on 2026-12-04 (Reducer.swift, across this file, ReducerDetailTests, ReducerOrderingTests, ReducerPropertyTests and ReducerGoneAgentTests)
+// MUTATION-VERIFIED: killed 29/29 mutants on 2026-12-04 (Reducer.swift, across this file, ReducerDetailTests, ReducerOrderingTests, ReducerPropertyTests and ReducerGoneAgentTests)
 import Foundation
 import PropertyBased
 @testable import RadarCore

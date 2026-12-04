@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: pending
+// MUTATION-VERIFIED: killed 15/15 mutants on 2026-12-04 (AgentCheck.swift)
 import RadarCmux
 import RadarCore
 import Testing

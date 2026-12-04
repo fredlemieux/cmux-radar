@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: see ReducerTests.swift (same subject, Reducer.swift; counted once there)
+// MUTATION-VERIFIED: killed 4/4 mutants on 2026-12-04 (Inferred.swift); Reducer.swift is counted in ReducerTests.swift
 import Foundation
 @testable import RadarCore
 import Testing
