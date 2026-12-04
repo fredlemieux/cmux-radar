@@ -82,6 +82,58 @@ enum TabTitlesTests {
         }
     }
 
+    struct ListingLiveSurfaces {
+        @Test func `lists every surface in the tree`() {
+            #expect(decodeLiveSurfaces(tree) == [surfaceID])
+        }
+
+        @Test func `lists a surface whatever its title`() {
+            let blank = treeReply([workspace(workspaceID, "Group 1", surfaces: [surface(surfaceID, " ")])])
+            #expect(decodeLiveSurfaces(blank) == [surfaceID])
+        }
+
+        @Test func `keys ids in upper case`() {
+            let lower = treeReply([workspace("ws-a", "Group 1", surfaces: [surface("sf-a", "Tests")])])
+            #expect(decodeLiveSurfaces(lower) == ["SF-A"])
+        }
+
+        @Test func `lists a surface only a pane's surface ids name`() {
+            let line = #"{"ok":true,"result":{"windows":[{"workspaces":[{"panes":[{"surface_ids":["sf-a"],"surfaces":[]}]}]}]}}"#
+            #expect(decodeLiveSurfaces(line) == ["SF-A"])
+        }
+
+        @Test func `is nil when the call failed`() {
+            #expect(decodeLiveSurfaces(#"{"id":"1","ok":false,"error":{"code":"unavailable","message":"busy"}}"#) == nil)
+        }
+
+        @Test func `is nil for a reply without windows`() {
+            #expect(decodeLiveSurfaces(#"{"id":"1","ok":true,"result":{}}"#) == nil)
+        }
+
+        @Test func `is nil for a tree with no surfaces at all`() {
+            #expect(decodeLiveSurfaces(treeReply([workspace(workspaceID, "Group 1", surfaces: [])])) == nil)
+        }
+
+        @Test func `is nil when a window lacks its workspaces`() {
+            #expect(decodeLiveSurfaces(#"{"ok":true,"result":{"windows":[{"id":"W"}]}}"#) == nil)
+        }
+
+        @Test func `is nil when a workspace lacks its panes`() {
+            let line = #"{"ok":true,"result":{"windows":[{"workspaces":[{"id":"A"}]}]}}"#
+            #expect(decodeLiveSurfaces(line) == nil)
+        }
+
+        @Test func `is nil when a pane lacks its surfaces`() {
+            let line = #"{"ok":true,"result":{"windows":[{"workspaces":[{"panes":[{"surface_ids":["sf-a"]}]}]}]}}"#
+            #expect(decodeLiveSurfaces(line) == nil)
+        }
+
+        @Test func `is nil when a surface lacks its id`() {
+            let line = #"{"ok":true,"result":{"windows":[{"workspaces":[{"panes":[{"surfaces":[{"title":"T"}]}]}]}]}}"#
+            #expect(decodeLiveSurfaces(line) == nil)
+        }
+    }
+
     struct DisplayingATitle {
         @Test func `drops Claude Code's status glyph`() {
             #expect(displayTitle("✳ Fix the login bug") == "Fix the login bug")

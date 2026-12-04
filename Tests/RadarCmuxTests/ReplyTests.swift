@@ -36,6 +36,32 @@ enum ReplyTests {
         }
     }
 
+    struct ClosedTabs {
+        @Test func `reads cmux's "Surface is not a terminal" as a closed tab`() {
+            #expect(isClosedTab(.failed(code: "invalid_params", message: "Surface is not a terminal")))
+        }
+
+        @Test func `reads not_found as a closed tab`() {
+            #expect(isClosedTab(.failed(code: "not_found", message: "Surface not found for the given surface_id")))
+        }
+
+        @Test func `doesn't read another invalid_params error as a closed tab`() {
+            #expect(!isClosedTab(.failed(code: "invalid_params", message: "surface.send_text requires text")))
+        }
+
+        @Test func `doesn't read another error code as a closed tab`() {
+            #expect(!isClosedTab(.failed(code: "internal_error", message: "Surface is not a terminal")))
+        }
+
+        @Test func `doesn't read a refusal as a closed tab`() {
+            #expect(!isClosedTab(.refused("Surface is not a terminal")))
+        }
+
+        @Test func `doesn't read success as a closed tab`() {
+            #expect(!isClosedTab(.success))
+        }
+    }
+
     struct FeedListReply {
         @Test func `decodes the decisions in the result`() {
             let item = #"{"kind":"permissionRequest","status":"pending","workstream_id":"claude-1","cwd":"/work","request_id":"r1"}"#
