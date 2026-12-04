@@ -68,6 +68,20 @@ nonisolated func noteMoves(_ order: [String], previous: [String], movedAt: [Stri
     return noted
 }
 
+/// A card that grew or shrank (its summary expanded or collapsed) moved itself and every card
+/// below it: their controls shifted under the pointer. Each is noted at `now`.
+nonisolated func noteResize(of id: String, in order: [String], movedAt: [String: Date], now: Date) -> [String: Date] {
+    var noted = movedAt
+    var below = false
+    for card in order {
+        below = below || card == id
+        if below {
+            noted[card] = now
+        }
+    }
+    return noted
+}
+
 /// The ids of the cards the list shows, in its order (`cardModels`'s), without building them.
 nonisolated func cardOrder(_ state: RadarState) -> [String] {
     let listed = state.sessions.values.sorted(by: isListedBefore)

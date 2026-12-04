@@ -94,15 +94,9 @@ final class RadarStore {
         })
     }
 
-    var actions: SessionActions {
-        SessionActions(
-            reply: { [weak self] id, text in self?.tap(.reply(text), on: id) },
-            pick: { [weak self] id, option in self?.tap(.pick(option.index), on: id) },
-            allow: { [weak self] id in self?.tap(.allow, on: id) },
-            always: { [weak self] id in self?.tap(.always, on: id) },
-            deny: { [weak self] id in self?.tap(.deny, on: id) },
-            jump: { [weak self] id in self?.tap(.jump, on: id) },
-        )
+    /// A card's summary expanded or collapsed: it and the cards below it are inert until settled.
+    func noteResized(_ id: String) {
+        movedAt = noteResize(of: id, in: order, movedAt: movedAt, now: clock())
     }
 
     /// One log line per change, so `log stream --predicate 'subsystem == "cmux-radar"'` shows
@@ -213,7 +207,7 @@ final class RadarStore {
 // Answering: the checks before a send, and the send itself.
 extension RadarStore {
     /// Reads the decision on the card as the tap lands, before any later event can replace it.
-    private func tap(_ intent: CardIntent, on cardID: String) {
+    func tap(_ intent: CardIntent, on cardID: String) {
         let shown = state.sessions[SessionID(cardID)]?.pending?.requestID
         Task { await perform(intent, on: cardID, shown: shown) }
     }
