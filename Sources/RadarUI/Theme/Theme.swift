@@ -55,6 +55,8 @@ public nonisolated struct Metrics: Sendable {
     public var insetPaddingVertical: CGFloat = 9
     public var progressHeight: CGFloat = 3
     public var chipMaxWidth: CGFloat = 200
+    /// An expanded card summary scrolls beyond this height.
+    public var summaryExpandedMaxHeight: CGFloat = 200
     public var popoverWidth: CGFloat = 436
     public var popoverHeaderTop: CGFloat = 14
     public var hairline: CGFloat = 1
