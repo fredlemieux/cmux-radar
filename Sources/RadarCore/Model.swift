@@ -150,6 +150,9 @@ public struct Session: Identifiable, Equatable, Sendable {
     public var updatedAt: Date
     /// The stream position of the last event applied: an event from earlier in the stream is stale.
     public var lastSeq: UInt64
+    /// Radar couldn't confirm the agent process is running (`RadarEvent.agentExited`): no typing
+    /// until a fresh agent event shows it is.
+    public var agentExited = false
 
     /// A new session seen for the first time, titled after its working directory.
     public init(context: SessionContext, state: SessionState, at stamp: Stamp) {

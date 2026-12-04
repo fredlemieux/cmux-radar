@@ -25,7 +25,9 @@ public func reduce(_ state: RadarState, _ event: RadarEvent, policy: Policy = .s
     case let .waitingNotification(surfaceID, stamp):
         next.sessions = next.sessions.mapValues { markWaiting($0, onSurface: surfaceID, at: stamp) }
     case let .sessionEnded(id, stamp):
-        next.sessions[id] = next.sessions[id].map { isStale(stamp, for: $0) ? $0 : end($0, at: stamp) }
+        next.sessions[id] = next.sessions[id].map { isStale(stamp, for: $0) ? $0 : touched(closed($0), at: stamp) }
+    case .surfacesListed, .agentExited:
+        next = applyUnreachable(next, event)
     case let .titleChanged(id, _), let .textResolved(id, _, _):
         next.sessions[id] = next.sessions[id].map { annotate($0, with: event) }
     case let .tick(now):
@@ -50,6 +52,20 @@ private func applyTurnEvent(_ state: RadarState, _ event: RadarEvent) -> RadarSt
         next
             .sessions[context.id] = update(state.sessions[context.id], context, at: stamp, rule: .existingOnly) { finishTurn($0, at: stamp)
             }
+    default:
+        break
+    }
+    return next
+}
+
+/// A closed tab or an exited agent: what Radar learns without an event from the agent itself.
+private func applyUnreachable(_ state: RadarState, _ event: RadarEvent) -> RadarState {
+    var next = state
+    switch event {
+    case let .surfacesListed(surfaceIDs, seq):
+        next.sessions = next.sessions.mapValues { lostItsTab($0, listed: surfaceIDs, asOf: seq) ? closed($0) : $0 }
+    case let .agentExited(id):
+        next.sessions[id]?.agentExited = true
     default:
         break
     }
@@ -108,11 +124,13 @@ func touched(_ session: Session, at stamp: Stamp) -> Session {
     return updated
 }
 
-/// Fills context the session lacked (cmux sometimes sends a null surface). A known surface or
+/// Fills context the session lacked (cmux sometimes sends a null surface). A fresh agent event shows
+/// the agent is running, so it clears `agentExited`. A known surface or
 /// workspace is never replaced by a live session's events: typing into the wrong tab is worse than
 /// not typing. A resumed session (a prompt after it ended) takes the surface it resumed in.
 func merged(_ session: Session, with context: SessionContext, resumed: Bool) -> Session {
     var updated = session
+    updated.agentExited = false
     updated.surfaceID = resumed ? context.surfaceID : session.surfaceID ?? context.surfaceID
     updated.workspaceID = resumed ? context.workspaceID : session.workspaceID ?? context.workspaceID
     updated.cwd = context.cwd.isEmpty ? session.cwd : context.cwd
@@ -199,12 +217,24 @@ private func markWaiting(_ session: Session, onSurface surfaceID: String, at sta
     return touched(updated, at: stamp)
 }
 
-private func end(_ session: Session, at stamp: Stamp) -> Session {
+/// Ended, with nothing pending. Not touched: a `SessionEnd` records its own stamp, and a closed tab
+/// keeps the last activity time, because Radar can't tell when the tab closed.
+private func closed(_ session: Session) -> Session {
     var updated = session
     updated.state = .ended
     updated.pending = nil
     updated.pendingSince = nil
-    return touched(updated, at: stamp)
+    return updated
+}
+
+/// The session's surface is missing from a tree read at `seq`. A session without a surface is
+/// never judged, and one with events after the read began may live in a tab the read missed.
+func lostItsTab(_ session: Session, listed surfaceIDs: Set<String>, asOf seq: UInt64) -> Bool {
+    guard let surfaceID = session.surfaceID, session.lastSeq <= seq else {
+        return false
+    }
+    let listed = surfaceIDs.contains(surfaceID.uppercased())
+    return !listed
 }
 
 /// Title and text change what a session shows, never its state or activity time.

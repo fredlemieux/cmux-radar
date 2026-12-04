@@ -22,6 +22,14 @@ public enum RadarEvent: Equatable, Sendable {
     /// A bootstrap read of `feed.list`: the request ids Feed still holds. Any other open decision
     /// was resolved while Radar wasn't listening (a resume gap) and is closed.
     case decisionsListed(requestIDs: Set<String>, stamp: Stamp)
+    /// A complete `system.tree` read: every surface cmux has (ids upper-cased), asked for when the
+    /// stream was at `seq`. A session whose surface isn't listed lost its tab without a
+    /// `SessionEnd` Radar saw, so it ends.
+    case surfacesListed(surfaceIDs: Set<String>, seq: UInt64)
+    /// Radar couldn't confirm the session's agent process is still running (it exited, its pid was
+    /// reused, or cmux has no record of it). Typing would land in a shell, so the session is Jump
+    /// only until its agent is heard from again.
+    case agentExited(SessionID)
     /// `agent.hook.SessionEnd`.
     case sessionEnded(SessionID, stamp: Stamp)
     /// The cmux tab title, from `notification.list`.
