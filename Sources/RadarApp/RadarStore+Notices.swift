@@ -20,6 +20,9 @@ nonisolated func typingNotice(for check: AgentCheck) -> String {
     }
 }
 
+/// The session moved to another tab while Radar checked the one it was in.
+nonisolated let movedDuringCheckNotice = "That session moved to another tab while Radar checked it, so nothing was typed. Try again."
+
 /// What to say when only part of an answer went out; nil when all of it or none of it did.
 nonisolated func outcomeNotice(_ outcome: SendOutcome) -> String? {
     switch outcome {

@@ -216,14 +216,19 @@ extension RadarStore {
     }
 
     /// Re-checks the action against the session as it is now, then sends it. Nothing may await
-    /// between `typingRefusal` and `send`: the check must describe the tab as the text arrives.
+    /// between the agent check and `send`, and the text goes only to the surface the check cleared.
     func perform(_ intent: CardIntent, on cardID: String, shown: String?) async {
-        if let refusal = await typingRefusal(intent, on: cardID, shown: shown) {
-            notice = refusal
+        let typing = await checkTyping(intent, on: cardID, shown: shown)
+        if case let .refused(reason) = typing {
+            notice = reason
             return
         }
         let now = clock()
         guard let session = state.sessions[SessionID(cardID)], let action = checkedAction(intent, on: session, shown: shown, at: now) else {
+            return
+        }
+        guard typing.covers(session) else {
+            notice = movedDuringCheckNotice
             return
         }
         notice = nil

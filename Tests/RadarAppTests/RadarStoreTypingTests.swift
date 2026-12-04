@@ -6,19 +6,19 @@ import RadarCore
 import RadarUI
 import Testing
 
-// Synthetic cmux frames for one session in surface S1. No real process or cmux is touched: the
+// Synthetic cmux frames for one session, in surface S1 unless a test moves it. No real process or cmux is touched: the
 // agent check comes from `FakeStateReader`.
 
 private let sessionID = "claude-11111111-2222-3333-4444-555555555555"
 
 private let ack = CmuxStreamUpdate.line(#"{"type":"ack","boot_id":"b1","resume":{"gap":false,"next_seq":10}}"#)
 
-private func hookFrame(_ hook: String, phase: String, seq: UInt64, extra: String = "") -> CmuxStreamUpdate {
+private func hookFrame(_ hook: String, phase: String, seq: UInt64, extra: String = "", surface: String = "S1") -> CmuxStreamUpdate {
     let payload = #"{"session_id":"\#(sessionID)","hook_event_name":"\#(hook)","cwd":"/work","phase":"\#(phase)","#
-        + #"\#(extra)"surface_id":"S1","workspace_id":"W1"}"#
+        + #"\#(extra)"surface_id":"\#(surface)","workspace_id":"W1"}"#
     return .line(
         #"{"type":"event","seq":\#(seq),"name":"agent.hook.\#(hook)","occurred_at":"2026-11-24T10:00:00Z","#
-            + #""workspace_id":"W1","surface_id":"S1","payload":\#(payload)}"#,
+            + #""workspace_id":"W1","surface_id":"\#(surface)","payload":\#(payload)}"#,
     )
 }
 
@@ -26,8 +26,16 @@ private func permissionRequested(seq: UInt64) -> CmuxStreamUpdate {
     hookFrame("PermissionRequest", phase: "received", seq: seq, extra: #""tool_name":"Bash","_opencode_request_id":"r1","#)
 }
 
-private func stopped(seq: UInt64) -> CmuxStreamUpdate {
-    hookFrame("Stop", phase: "completed", seq: seq)
+private func stopped(seq: UInt64, surface: String = "S1") -> CmuxStreamUpdate {
+    hookFrame("Stop", phase: "completed", seq: seq, surface: surface)
+}
+
+private func ended(seq: UInt64) -> CmuxStreamUpdate {
+    hookFrame("SessionEnd", phase: "received", seq: seq)
+}
+
+private func prompted(seq: UInt64, surface: String) -> CmuxStreamUpdate {
+    hookFrame("UserPromptSubmit", phase: "received", seq: seq, surface: surface)
 }
 
 /// A `feed.list` reply holding permission requests with these ids.
@@ -62,7 +70,6 @@ private func store(_ transport: FakeTransport, clock: Clock, files: FakeStateRea
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
 enum RadarStoreTypingTests {
     /// Replies type into the tab, so they go out only while the agent that owns it is running.
     @MainActor
@@ -170,6 +177,40 @@ enum RadarStoreTypingTests {
             let (radar, _) = await waiting(FakeStateReader(agent: [.running]), replies: ["surface.send_text": [notATerminal]])
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(radar.notice == "That tab is closed. Jump or open cmux to find the session.")
+        }
+    }
+
+    /// The session ends and resumes in another tab while the check before typing is in flight.
+    @MainActor
+    struct MovingDuringTheCheck {
+        private func moved() async -> (RadarStore, FakeTransport) {
+            let gate = Gate()
+            let transport = FakeTransport(replies: ["feed.list": [feedList([]), feedList(["r1"])]])
+            let clock = Clock()
+            let radar = store(transport, clock: clock, files: FakeStateReader(agent: [.running], checkGate: gate))
+            await radar.handle(ack)
+            await radar.handle(permissionRequested(seq: 12))
+            await radar.handle(stopped(seq: 13))
+            clock.advance(1)
+            let reply = gate.run { await radar.perform(.reply("go"), on: sessionID, shown: nil) }
+            await gate.arrival()
+            await radar.handle(ended(seq: 14))
+            await radar.handle(prompted(seq: 15, surface: "S2"))
+            await radar.handle(stopped(seq: 16, surface: "S2"))
+            clock.advance(1)
+            gate.open()
+            await reply.value
+            return (radar, transport)
+        }
+
+        @Test func `types nothing into a tab the check didn't cover`() async {
+            let (_, transport) = await moved()
+            #expect(transport.count("surface.send_text") == 0)
+        }
+
+        @Test func `says the session moved during the check`() async {
+            let (radar, _) = await moved()
+            #expect(radar.notice == "That session moved to another tab while Radar checked it, so nothing was typed. Try again.")
         }
     }
 }

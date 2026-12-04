@@ -12,21 +12,21 @@ extension RadarStore {
     /// A reply (typed text or a numbered chip) lands in the tab. If the agent isn't in front of it,
     /// the tab may be at a shell prompt and the text would run as a command. Feed answers don't
     /// type and aren't checked. A refused session is marked Jump only (`typingRefused`); every reply
-    /// checks again anyway. Returns the notice to show when typing is refused, nil otherwise.
-    func typingRefusal(_ intent: CardIntent, on cardID: String, shown: String?) async -> String? {
+    /// checks again anyway.
+    func checkTyping(_ intent: CardIntent, on cardID: String, shown: String?) async -> TypingCheck {
         let id = SessionID(cardID)
         guard let session = state.sessions[id], case .reply? = sessionAction(for: intent, on: session, shown: shown),
               let surfaceID = session.surfaceID
         else {
-            return nil
+            return .notTyping
         }
         let check = await files.agentCheck(id, typingInto: surfaceID)
         guard check == .running else {
             typingLog.notice("reply refused: \(String(describing: check), privacy: .public)")
             apply(.typingRefused(id, seq: session.lastSeq))
-            return typingNotice(for: check)
+            return .refused(typingNotice(for: check))
         }
-        return nil
+        return .cleared(surfaceID: surfaceID)
     }
 
     /// The check again, right before Enter.
@@ -65,6 +65,24 @@ extension RadarStore {
             }
         }
         return sendOutcome(failedAt: nil)
+    }
+}
+
+/// What the check before typing decided.
+nonisolated enum TypingCheck: Equatable {
+    /// The answer doesn't type into the tab (a Feed answer or Jump), or there is no tab to type into.
+    case notTyping
+    case refused(String)
+    /// The agent was in front of this surface when checked.
+    case cleared(surfaceID: String)
+
+    /// Whether the check covers the session as it is now. The surface can change during the
+    /// check's await (a session revived in another tab), and that tab was never checked.
+    func covers(_ session: Session) -> Bool {
+        guard case let .cleared(surfaceID) = self else {
+            return true
+        }
+        return session.surfaceID == surfaceID
     }
 }
 
