@@ -66,6 +66,10 @@ struct ReplyDigestTests {
         #expect(replyDigest(of: optionsWithClosingLine).summary == "Which do you prefer?")
     }
 
+    @Test func `offers the reply's chips`() {
+        #expect(replyDigest(of: optionsWithClosingLine).replies.map(\.number) == [1, 2])
+    }
+
     @Test func `details the whole reply`() {
         #expect(replyDigest(of: commandToApprove).detail.count == 2)
     }

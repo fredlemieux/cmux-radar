@@ -9,19 +9,66 @@ public struct SuggestedReply: Equatable, Sendable {
     }
 }
 
-/// The numbered list the agent's message ends with, as reply chips (docs/SPEC.md §4).
+/// Lines of prose a reply may close with under its list and still offer the list as chips: a
+/// closing question, or a remark and a question. More means the reply moved on (docs/SPEC.md §4).
+let maxClosingLines = 2
+
+/// Stands in for a code line (a fence or a line inside one): never part of a list or its close.
+let codeLine = "\u{1}code"
+
+/// The numbered list in the final section of the agent's message, as reply chips (docs/SPEC.md §4).
 ///
-/// Only a list that closes the message counts, numbered `1.` (or `1)`) upwards without gaps, with
-/// at least two items. Items may carry indented detail lines, nested bullets or numbered
-/// sublists, and blank lines may sit between them. Anything else gives no suggestions: Radar
-/// never makes replies up.
+/// Chips type a number and Enter into a terminal, so the rule is strict. The list either ends the
+/// message, or has at most `maxClosingLines` lines of prose under it, one of which asks a question
+/// (ends in `?`). Blank and decoration lines don't count; code (a fence or a line inside one)
+/// anywhere from the list down rules chips out. The list is numbered `1.` (or `1)`) upwards
+/// without gaps, with at least two items. Items may carry indented detail lines, nested bullets or
+/// numbered sublists, and blank lines may sit between them. Anything else gives no suggestions:
+/// Radar never makes replies up.
 public func suggestedReplies(from message: String?) -> [SuggestedReply] {
     guard let message else {
         return []
     }
     let lines = message.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
-    let items = closingList(Array(lines.reversed().drop(while: isBlank)))
+    let flags = codeFlags(lines)
+    var bottomUp: [String] = []
+    for index in lines.indices.reversed() {
+        bottomUp.append(flags[index] ? codeLine : lines[index])
+    }
+    guard let list = withoutClosingLines(bottomUp) else {
+        return []
+    }
+    let items = closingList(list)
     return isOrderedFromOne(items) && items.count >= 2 ? items : []
+}
+
+/// Reading up from the last line, drops the closing lines under the list: the lines from the
+/// first list item or indented line upwards. Nil when the close rules chips out: code, more than
+/// `maxClosingLines` lines of prose, or prose that asks nothing.
+func withoutClosingLines(_ bottomUp: [String]) -> [String]? {
+    var prose = 0
+    var asks = false
+    for (index, line) in bottomUp.enumerated() {
+        if line == codeLine {
+            return nil
+        }
+        if listItem(line) != nil || (!isBlank(line) && indentation(line) > 0) {
+            return prose == 0 || asks ? Array(bottomUp[index...]) : nil
+        }
+        if !isBlank(line), !isDecoration(withoutTrailingWhitespace(plainMarkdown(line))) {
+            prose += 1
+            asks = asks || isQuestion(line)
+        }
+        if prose > maxClosingLines {
+            return nil
+        }
+    }
+    return []
+}
+
+/// A line that asks something: it ends in `?` once markdown syntax is gone.
+func isQuestion(_ line: String) -> Bool {
+    trimmed(Substring(plainMarkdown(line))).hasSuffix("?")
 }
 
 /// Walks up from the last line, collecting the top-level items of the closing list.
