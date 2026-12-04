@@ -22,6 +22,15 @@ public enum RadarEvent: Equatable, Sendable {
     /// A bootstrap read of `feed.list`: the request ids Feed still holds. Any other open decision
     /// was resolved while Radar wasn't listening (a resume gap) and is closed.
     case decisionsListed(requestIDs: Set<String>, stamp: Stamp)
+    /// A complete `system.tree` read: every surface cmux has (ids upper-cased), asked for when the
+    /// stream was at `seq`. A session whose surface isn't listed lost its tab without a
+    /// `SessionEnd` Radar saw, so it ends.
+    case surfacesListed(surfaceIDs: Set<String>, seq: UInt64)
+    /// A reply was refused because Radar couldn't confirm the session's agent is in the foreground
+    /// of the tab it types into (it exited, was suspended, moved to another tab, or has no record).
+    /// The session shows Jump only, unless an event later than `seq` (the session's position when
+    /// the check began) already showed the agent in its tab. Every reply checks again regardless.
+    case typingRefused(SessionID, seq: UInt64)
     /// `agent.hook.SessionEnd`.
     case sessionEnded(SessionID, stamp: Stamp)
     /// The cmux tab title, from `notification.list`.

@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 10/10 mutants on 2026-12-01 (Reply.swift)
+// MUTATION-VERIFIED: killed 15/15 mutants on 2026-12-04 (Reply.swift)
 import Foundation
 import RadarCmux
 import RadarCore
@@ -33,6 +33,32 @@ enum ReplyTests {
 
         @Test func `reads text that isn't JSON as an invalid response`() {
             #expect(decodeReply("PONG") == .failed(code: "invalid_response", message: "PONG"))
+        }
+    }
+
+    struct ClosedTabs {
+        @Test func `reads cmux's "Surface is not a terminal" as a closed tab`() {
+            #expect(isClosedTab(.failed(code: "invalid_params", message: "Surface is not a terminal")))
+        }
+
+        @Test func `reads not_found as a closed tab`() {
+            #expect(isClosedTab(.failed(code: "not_found", message: "Surface not found for the given surface_id")))
+        }
+
+        @Test func `doesn't read another invalid_params error as a closed tab`() {
+            #expect(!isClosedTab(.failed(code: "invalid_params", message: "surface.send_text requires text")))
+        }
+
+        @Test func `doesn't read another error code as a closed tab`() {
+            #expect(!isClosedTab(.failed(code: "internal_error", message: "Surface is not a terminal")))
+        }
+
+        @Test func `doesn't read a refusal as a closed tab`() {
+            #expect(!isClosedTab(.refused("Surface is not a terminal")))
+        }
+
+        @Test func `doesn't read success as a closed tab`() {
+            #expect(!isClosedTab(.success))
         }
     }
 

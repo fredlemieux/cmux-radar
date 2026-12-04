@@ -9,6 +9,18 @@ public enum CmuxReply: Equatable, Sendable {
     case failed(code: String, message: String)
 }
 
+/// cmux's answer to a surface call whose tab is gone. In cmux 0.64.22 a surface id the workspace
+/// no longer holds reads as "Surface is not a terminal" (`invalid_params`), or `not_found` when
+/// the workspace went too (TerminalController.swift:5466, `surface.send_text`). The message is
+/// cmux's English literal for that version; a browser surface gets the same answer.
+public func isClosedTab(_ reply: CmuxReply) -> Bool {
+    guard case let .failed(code, message) = reply else {
+        return false
+    }
+    let notATerminal = code == "invalid_params" && message == "Surface is not a terminal"
+    return code == "not_found" || notATerminal
+}
+
 /// Why the connection to cmux isn't usable right now.
 public enum CmuxProblem: Equatable, Sendable {
     /// No socket to connect to: cmux isn't running, or the socket moved.

@@ -2,7 +2,7 @@ public import RadarCore
 
 /// cmux's Claude hook state file, `~/.cmuxterm/claude-hook-sessions.json`. cmux's CLI writes it
 /// from Claude's hooks (`ClaudeHookSessionStore`, CLI/cmux.swift). Undocumented and internal
-/// (docs/SPEC.md §9), so only the one field Radar needs is read.
+/// (docs/SPEC.md §9), so only the fields Radar needs are read.
 struct WireHookSessions: Decodable {
     /// Keyed by Claude's own session id (`ClaudeHookSessionRecord.sessionId`).
     let sessions: [String: WireHookSession]?
@@ -10,6 +10,12 @@ struct WireHookSessions: Decodable {
 
 struct WireHookSession: Decodable {
     let transcriptPath: String?
+    /// The tab the agent last ran in. cmux rewrites it on every hook (CLI/cmux.swift:1086-1088).
+    let surfaceId: String?
+    /// The agent process (`CMUX_CLAUDE_PID`) and its start time, which tells a reused pid apart.
+    let pid: Int?
+    let pidStartSeconds: Int64?
+    let pidStartMicroseconds: Int64?
 }
 
 /// Where cmux keeps the file, under the user's home directory.

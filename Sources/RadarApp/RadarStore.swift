@@ -18,7 +18,7 @@ final class RadarStore {
 
     private(set) var now = Date()
     /// The last thing that went wrong with an answer, shown under the popover until the next one.
-    private(set) var notice: String?
+    var notice: String?
     /// When each open decision first appeared (`noteShown`); a card is inert until it is armed.
     private(set) var shownAt: [String: Date] = [:]
     /// When each card last changed place in the list (`noteMoves`); it is inert until settled.
@@ -39,6 +39,8 @@ final class RadarStore {
     @ObservationIgnored var resolvingText = false
     /// Sessions the state file didn't list at their last read; bootstrap and gaps skip them.
     @ObservationIgnored var untrackedText: Set<SessionID> = []
+    /// Bumped by a cmux restart and by each bootstrap: a tree read asked for before either is dropped.
+    @ObservationIgnored var treeGeneration = 0
     /// The stream position Feed was last read at; nil until a read succeeds for this cmux boot.
     @ObservationIgnored private var bootstrappedAt: UInt64?
     /// The last answer sent to each session, until cmux reports back (`isLocked`).
@@ -171,6 +173,7 @@ final class RadarStore {
             order = []
             locks = [:]
             bootstrappedAt = nil
+            treeGeneration += 1
         }
         let hasBootstrapped = bootstrappedAt != nil
         guard needsBootstrap(gap: gap, restarted: restarted, hasBootstrapped: hasBootstrapped), let listed = await feedList() else {
@@ -181,6 +184,7 @@ final class RadarStore {
         for event in bootstrapEvents(listed, stamp: stamp) {
             apply(event)
         }
+        treeGeneration += 1
         // Text and titles may have changed unseen, as decisions may have (docs/SPEC.md §3, step 5).
         queueText(liveSessionIDs(state).subtracting(untrackedText))
     }
@@ -211,10 +215,20 @@ extension RadarStore {
         Task { await perform(intent, on: cardID, shown: shown) }
     }
 
-    /// Re-checks the action against the session as it is now, then sends it.
+    /// Re-checks the action against the session as it is now, then sends it. Nothing may await
+    /// between the agent check and `send`, and the text goes only to the surface the check cleared.
     func perform(_ intent: CardIntent, on cardID: String, shown: String?) async {
+        let typing = await checkTyping(intent, on: cardID, shown: shown)
+        if case let .refused(reason) = typing {
+            notice = reason
+            return
+        }
         let now = clock()
         guard let session = state.sessions[SessionID(cardID)], let action = checkedAction(intent, on: session, shown: shown, at: now) else {
+            return
+        }
+        guard typing.covers(session) else {
+            notice = movedDuringCheckNotice
             return
         }
         notice = nil
@@ -228,15 +242,15 @@ extension RadarStore {
         }
         let lock = SendLock(since: now, lastSeq: session.lastSeq, requestID: session.pending?.requestID, sending: true)
         locks[session.id] = lock
-        let outcome = await send(cmuxRequests(for: action, on: session))
+        let outcome = await send(cmuxRequests(for: action, on: session), typingInto: typingTarget(action, session))
         locks[session.id] = outcome == .nothingSent ? nil : SendLock(
             since: clock(),
             lastSeq: lock.lastSeq,
             requestID: lock.requestID,
             sending: false,
         )
-        if outcome == .partlySent {
-            notice = "The text reached the tab but Enter didn't. Press Enter there instead of sending it again."
+        if let partly = outcomeNotice(outcome) {
+            notice = partly
         }
     }
 
@@ -264,34 +278,4 @@ extension RadarStore {
         }
         return action
     }
-
-    /// Sends `requests` in order, stopping at the first cmux doesn't accept. A Feed reply's `ok`
-    /// only means cmux took it: cmux 0.64.22 answers `delivered: true` even when Feed has stopped
-    /// waiting, so an answer after the timeout is lost. The countdown (from Feed's `created_at`)
-    /// and the reply margin are what keep answers inside the window.
-    @discardableResult
-    private func send(_ requests: [CmuxRequest]) async -> SendOutcome {
-        for (index, request) in requests.enumerated() {
-            let reply: CmuxReply
-            do {
-                reply = try await decodeReply(client.call(request))
-            } catch {
-                reply = .failed(code: "socket", message: String(describing: error))
-            }
-            if reply != .success {
-                log.error("\(request.method, privacy: .public) failed: \(String(describing: reply), privacy: .public)")
-                notice = "cmux didn't accept \(request.method): \(String(describing: reply))"
-                return sendOutcome(failedAt: index)
-            }
-        }
-        return sendOutcome(failedAt: nil)
-    }
-}
-
-/// Why an action wasn't sent, for the notice line.
-nonisolated func refusalNotice(for action: SessionAction) -> String {
-    if case .reply = action {
-        return "Radar only types into a session that is waiting and has a terminal tab to type into."
-    }
-    return "This decision is no longer open, or Feed has stopped waiting for it. Jump to the tab to answer it there."
 }

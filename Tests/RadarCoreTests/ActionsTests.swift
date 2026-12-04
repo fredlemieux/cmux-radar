@@ -1,4 +1,4 @@
-// MUTATION-VERIFIED: killed 10/10 mutants on 2026-12-01 (Actions.swift)
+// MUTATION-VERIFIED: killed 11/11 mutants on 2026-12-04 (Actions.swift)
 import Foundation
 import PropertyBased
 @testable import RadarCore
@@ -23,6 +23,12 @@ enum IsAllowedTests {
 
         @Test func `is refused without a surface to type into`() {
             #expect(!isAllowed(.reply("ok"), on: session("s", .waiting, surface: nil), now: epoch))
+        }
+
+        @Test func `is refused while typing is blocked, because the tab may be at a shell`() {
+            var blocked = session("s", .idle)
+            blocked.typingBlocked = true
+            #expect(!isAllowed(.reply("ok"), on: blocked, now: epoch))
         }
 
         @Test func `is refused while a decision is open`() {

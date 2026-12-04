@@ -150,6 +150,13 @@ public struct Session: Identifiable, Equatable, Sendable {
     public var updatedAt: Date
     /// The stream position of the last event applied: an event from earlier in the stream is stale.
     public var lastSeq: UInt64
+    /// The card offers Jump only: a reply was refused (`RadarEvent.typingRefused`), or the agent was
+    /// last heard from another tab. Cleared by an event from the session's own tab. This drives the
+    /// card; the safety gate is the check Radar runs before every reply.
+    public var typingBlocked = false
+    /// Ended because a tree read no longer listed its tab, which Radar inferred rather than heard:
+    /// any later event from the agent brings it back.
+    public var endedByMissingTab = false
 
     /// A new session seen for the first time, titled after its working directory.
     public init(context: SessionContext, state: SessionState, at stamp: Stamp) {

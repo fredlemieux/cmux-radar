@@ -212,11 +212,11 @@ enum RadarStoreTextTests {
             let gate = Gate()
             let radar = store(files: reader(gate: gate))
             await radar.handle(prompted(seq: 1))
-            async let pass: Void = radar.resolveQueuedText()
+            let pass = gate.run { await radar.resolveQueuedText() }
             await gate.arrival()
             await radar.handle(ended(seq: 2))
             gate.open()
-            await pass
+            await pass.value
             #expect(radar.state.sessions[api]?.lastAgentMessage == nil)
         }
 
@@ -224,12 +224,12 @@ enum RadarStoreTextTests {
             let gate = Gate()
             let radar = store(files: reader(gate: gate, api: [said("Old.", "Old reply."), said("New.", "New reply.")]))
             await radar.handle(prompted(seq: 1))
-            async let pass: Void = radar.resolveQueuedText()
+            let pass = gate.run { await radar.resolveQueuedText() }
             await gate.arrival()
             await radar.handle(stopped(seq: 2))
             await radar.resolveQueuedText()
             gate.open()
-            await pass
+            await pass.value
             #expect(radar.state.sessions[api]?.lastAgentMessage == "New reply.")
         }
 

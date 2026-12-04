@@ -25,7 +25,9 @@ public func reduce(_ state: RadarState, _ event: RadarEvent, policy: Policy = .s
     case let .waitingNotification(surfaceID, stamp):
         next.sessions = next.sessions.mapValues { markWaiting($0, onSurface: surfaceID, at: stamp) }
     case let .sessionEnded(id, stamp):
-        next.sessions[id] = next.sessions[id].map { isStale(stamp, for: $0) ? $0 : end($0, at: stamp) }
+        next.sessions[id] = next.sessions[id].map { isStale(stamp, for: $0) ? $0 : touched(closed($0), at: stamp) }
+    case .surfacesListed, .typingRefused:
+        next = applyInferred(next, event)
     case let .titleChanged(id, _), let .textResolved(id, _, _):
         next.sessions[id] = next.sessions[id].map { annotate($0, with: event) }
     case let .tick(now):
@@ -78,10 +80,18 @@ private func update(
     guard let existing else {
         return firstSight(context, at: stamp, rule: rule, change)
     }
-    guard !isStale(stamp, for: existing), existing.state != .ended || rule == .revives else {
+    guard !isStale(stamp, for: existing), takesTurnEvent(existing, at: stamp, rule: rule) else {
         return existing
     }
     return change(merged(existing, with: context, resumed: existing.state == .ended))
+}
+
+/// A live session takes any turn event. An ended one takes a new prompt, and one Radar ended only
+/// because its tab was missing from a tree read takes any event from after that read: the agent is
+/// evidently still there.
+func takesTurnEvent(_ session: Session, at stamp: Stamp, rule: UpdateRule) -> Bool {
+    let inferredEnd = session.endedByMissingTab && isNewer(stamp, than: session)
+    return session.state != .ended || rule == .revives || inferredEnd
 }
 
 /// A session Radar hasn't seen: created unless the rule only touches known sessions.
@@ -110,13 +120,26 @@ func touched(_ session: Session, at stamp: Stamp) -> Session {
 
 /// Fills context the session lacked (cmux sometimes sends a null surface). A known surface or
 /// workspace is never replaced by a live session's events: typing into the wrong tab is worse than
-/// not typing. A resumed session (a prompt after it ended) takes the surface it resumed in.
+/// not typing. A resumed session (one that had ended) takes the surface it resumed in.
+///
+/// An event that names a surface decides `typingBlocked`: from the session's own tab it shows the
+/// agent is there; from another tab (`claude --resume` elsewhere) it shows the session's tab no
+/// longer has it.
 func merged(_ session: Session, with context: SessionContext, resumed: Bool) -> Session {
     var updated = session
+    updated.endedByMissingTab = false
     updated.surfaceID = resumed ? context.surfaceID : session.surfaceID ?? context.surfaceID
     updated.workspaceID = resumed ? context.workspaceID : session.workspaceID ?? context.workspaceID
     updated.cwd = context.cwd.isEmpty ? session.cwd : context.cwd
+    if let incoming = context.surfaceID {
+        updated.typingBlocked = !isSameSurface(incoming, updated.surfaceID)
+    }
     return updated
+}
+
+/// cmux writes surface ids upper case, but nothing here relies on it.
+func isSameSurface(_ lhs: String, _ rhs: String?) -> Bool {
+    lhs.uppercased() == rhs?.uppercased()
 }
 
 /// The user sent a prompt: a new turn, so any earlier decision is moot.
@@ -199,12 +222,15 @@ private func markWaiting(_ session: Session, onSurface surfaceID: String, at sta
     return touched(updated, at: stamp)
 }
 
-private func end(_ session: Session, at stamp: Stamp) -> Session {
+/// Ended, with nothing pending. Not touched: a `SessionEnd` records its own stamp (`touched`), and
+/// a missing tab its read's position (`tabMissing`).
+func closed(_ session: Session) -> Session {
     var updated = session
+    updated.endedByMissingTab = false
     updated.state = .ended
     updated.pending = nil
     updated.pendingSince = nil
-    return touched(updated, at: stamp)
+    return updated
 }
 
 /// Title and text change what a session shows, never its state or activity time.

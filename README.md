@@ -66,7 +66,7 @@ Planned, not built yet: summaries, hotkeys and the inbox panel.
 
 1. **cmux is the source of truth.** Radar reads cmux's own events and notifications and doesn't install any hooks of its own. If cmux knows an agent is waiting, Radar knows too.
 2. **Skins only draw.** Shortcuts, replies and permission decisions live in `RadarCore`, so a skin can't break answering.
-3. **Replies go only to idle or waiting sessions.** The reply box is disabled while an agent is mid-turn, so text never lands in the middle of one.
+3. **Replies go only to idle or waiting sessions, and only to a live agent.** The reply box is disabled while an agent is mid-turn, so text never lands in the middle of one. Right before typing, and again before Enter, Radar confirms that the agent cmux recorded is running in that tab and owns its terminal, so text never lands at a shell prompt.
 4. **Local only.** Nothing leaves the machine except optional summaries, which are opt-in and use your own API key.
 
 ## Requirements
@@ -101,7 +101,7 @@ cmux applies the change straight away and Radar retries every few seconds, so th
 | Permission requests | Allow (once), Always and Deny, sent through cmux Feed, with a countdown until Feed stops waiting. |
 | Questions | A single question shows its options as chips; picking one answers it. A decision with several questions is answered in the terminal (Jump). |
 | Plans | Allow or Always approves the plan (cmux's `manual` mode, so edits still ask); Deny rejects it. |
-| Replies | Typed into the session's terminal tab, only while the session is waiting and has a tab to type into. |
+| Replies | Typed into the session's terminal tab, only while the session is waiting, has a tab to type into, and its agent is confirmed in the foreground of that tab. Anything Radar can't confirm is refused, with Jump offered instead. |
 | Jump | Focuses the session's tab in cmux. |
 | Connection states | Clear instructions when cmux refuses Radar or isn't running; reconnects and resumes on its own. |
 
@@ -110,6 +110,7 @@ Answering (permissions, questions, plans, replies, jump) follows cmux's socket c
 Not yet:
 
 - Text for agents other than Claude Code: only Claude's hook state file is read.
+- Typing into agents other than Claude Code. Radar confirms the agent from Claude's hook state file, so a Codex or other session can't be confirmed and its replies are refused (fail closed). Answer those in the tab (Jump).
 - Answering a question by typing free text, picking several options, or answering several questions from the card (jump to the tab instead).
 - Remembering the stream position between launches; each launch starts from what cmux still holds.
 - Password mode, the `⌥Space` inbox, the Radar skin, global hotkeys, an app bundle and launch at login.

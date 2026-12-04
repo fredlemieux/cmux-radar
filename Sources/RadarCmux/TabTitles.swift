@@ -25,7 +25,13 @@ struct WireTreeWorkspace: Decodable {
 }
 
 struct WireTreePane: Decodable {
+    let surfaceIDs: [String]?
     let surfaces: [WireTreeSurface]?
+
+    enum CodingKeys: String, CodingKey {
+        case surfaces
+        case surfaceIDs = "surface_ids"
+    }
 }
 
 struct WireTreeSurface: Decodable {
@@ -62,6 +68,57 @@ public func decodeSystemTreeReply(_ line: String) -> TabTitles? {
         }
     }
     return titles
+}
+
+/// Every surface cmux has, upper-cased, from a `system.tree` reply. Nil unless the read is
+/// complete: a failed call, a missing level or a surface without an id says nothing about which
+/// tabs closed, and neither does a tree with no surfaces at all.
+public func decodeLiveSurfaces(_ line: String) -> Set<String>? {
+    guard decodeLine(WireReply.self, from: line)?.succeeded == true,
+          let windows = decodeLine(WireTreeReply.self, from: line)?.result?.windows,
+          let ids = surfaceIDs(in: windows)
+    else {
+        return nil
+    }
+    return ids.isEmpty ? nil : ids
+}
+
+func surfaceIDs(in windows: [WireTreeWindow]) -> Set<String>? {
+    var ids = Set<String>()
+    for window in windows {
+        guard let workspaces = window.workspaces else {
+            return nil
+        }
+        for workspace in workspaces {
+            guard let panes = workspace.panes, let found = surfaceIDs(in: panes) else {
+                return nil
+            }
+            ids.formUnion(found)
+        }
+    }
+    return ids
+}
+
+/// A pane's surfaces, and the ids it lists alongside them. In cmux 0.64.22 both come from the same
+/// pane tabs (RemoteTmuxControlTopology.swift), so `surface_ids` adds nothing today; it is merged
+/// only so a surface either list names is never taken for closed.
+func surfaceIDs(in panes: [WireTreePane]) -> Set<String>? {
+    var ids = Set<String>()
+    for pane in panes {
+        guard let surfaces = pane.surfaces else {
+            return nil
+        }
+        for id in pane.surfaceIDs ?? [] {
+            ids.insert(id.uppercased())
+        }
+        for surface in surfaces {
+            guard let id = surface.id else {
+                return nil
+            }
+            ids.insert(id.uppercased())
+        }
+    }
+    return ids
 }
 
 private func note(_ title: String?, for id: String?, in titles: inout [String: String]) {
