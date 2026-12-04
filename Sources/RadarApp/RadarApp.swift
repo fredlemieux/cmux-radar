@@ -12,7 +12,7 @@ struct RadarApp: App {
 
     /// Connects at launch, not when the popover first opens (its content only exists while open).
     init() {
-        let store = RadarStore(client: CmuxClient(socketPaths: discoverSocketPaths), home: NSHomeDirectory())
+        let store = RadarStore(client: CmuxClient(socketPaths: discoverSocketPaths), home: NSHomeDirectory(), activateCmux: openCmux)
         store.start()
         _store = State(initialValue: store)
     }
@@ -78,6 +78,7 @@ struct PopoverContent: View {
                 ConnectionNotice(message: message)
             } else {
                 ClassicPopover(sessions: store.cards, drafts: $store.drafts, actions: store.actions, onOpenCmux: openCmux)
+                    .frame(height: popoverHeight)
             }
             HStack {
                 if let notice = store.notice {
@@ -93,6 +94,10 @@ struct PopoverContent: View {
         }
     }
 }
+
+/// The session list scrolls, so it has no natural height and a menu bar window would shrink it to
+/// one card. A fixed height that fits under the menu bar on a 13-inch laptop.
+let popoverHeight: CGFloat = 640
 
 func openCmux() {
     NSRunningApplication.runningApplications(withBundleIdentifier: "com.cmuxterm.app").first?.activate()

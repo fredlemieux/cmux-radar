@@ -9,39 +9,6 @@ import Testing
 
 private let sessionID = "claude-11111111-2222-3333-4444-555555555555"
 
-/// A stand-in for cmux: answers each method with a scripted line and records every call.
-private final class FakeTransport: CmuxTransport {
-    private let replies: OSAllocatedUnfairLock<[String: [String]]>
-    private let sent = OSAllocatedUnfairLock<[CmuxRequest]>(initialState: [])
-
-    /// `replies[method]` answers that method's calls in turn; the last one repeats.
-    init(replies: [String: [String]]) {
-        self.replies = OSAllocatedUnfairLock(initialState: replies)
-    }
-
-    var requests: [CmuxRequest] {
-        sent.withLock(\.self)
-    }
-
-    func count(_ method: String) -> Int {
-        requests.filter { $0.method == method }.count
-    }
-
-    func call(_ request: CmuxRequest) async throws -> String {
-        sent.withLock { $0.append(request) }
-        await Task.yield()
-        return replies.withLock { replies in
-            let queue = replies[request.method] ?? [#"{"ok":true,"result":{}}"#]
-            replies[request.method] = queue.count > 1 ? Array(queue.dropFirst()) : queue
-            return queue.first ?? ""
-        }
-    }
-
-    func events(startingAfter _: UInt64?) -> AsyncStream<CmuxStreamUpdate> {
-        AsyncStream { $0.finish() }
-    }
-}
-
 private func ack(boot: String, nextSeq: UInt64, gap: Bool = false) -> CmuxStreamUpdate {
     .line(#"{"type":"ack","boot_id":"\#(boot)","resume":{"gap":\#(gap),"next_seq":\#(nextSeq)}}"#)
 }
@@ -82,9 +49,22 @@ private func feedList(_ held: [(String, String)]) -> String {
 
 private let unreadable = #"{"id":"1","ok":false,"error":{"code":"internal_error","message":"busy"}}"#
 
+/// Counts the times the store asked to bring cmux to the front, instead of activating the real app.
 @MainActor
-private func store(_ transport: FakeTransport, clock: Clock = Clock()) -> RadarStore {
-    RadarStore(client: transport, home: "/home/tester") { clock.now }
+private final class Activations {
+    var count = 0
+}
+
+@MainActor
+private func store(_ transport: FakeTransport, clock: Clock = Clock(), activations: Activations = Activations()) -> RadarStore {
+    RadarStore(
+        client: transport,
+        home: "/home/tester",
+        files: FakeStateReader(),
+        textDelay: .seconds(3600),
+        activateCmux: { activations.count += 1 },
+        clock: { clock.now },
+    )
 }
 
 /// The store's clock, moved by hand.
@@ -181,6 +161,7 @@ enum RadarStoreTests {
             let radar: RadarStore
             let transport: FakeTransport
             let clock: Clock
+            let activations: Activations
             let card = sessionID
 
             func tap(_ intent: CardIntent) async {
@@ -192,10 +173,11 @@ enum RadarStoreTests {
         private func shown(for seconds: TimeInterval = 1, feed: [String] = [feedList(["r1"])]) async -> Shown {
             let transport = FakeTransport(replies: ["feed.list": feed])
             let clock = Clock()
-            let radar = store(transport, clock: clock)
+            let activations = Activations()
+            let radar = store(transport, clock: clock, activations: activations)
             await radar.handle(ack(boot: "b1", nextSeq: 10))
             clock.advance(seconds)
-            return Shown(radar: radar, transport: transport, clock: clock)
+            return Shown(radar: radar, transport: transport, clock: clock, activations: activations)
         }
 
         @Test func `allows the request the card showed`() async {
@@ -270,6 +252,12 @@ enum RadarStoreTests {
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(transport.count("surface.send_text") == 1)
+        }
+
+        @Test func `brings cmux to the front once on Jump`() async {
+            let shown = await shown()
+            await shown.tap(.jump)
+            #expect(shown.activations.count == 1)
         }
 
         @Test func `jumps while an answer is in flight`() async {

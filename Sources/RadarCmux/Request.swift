@@ -66,3 +66,9 @@ public func eventsRequest(afterSeq: UInt64?) -> CmuxRequest {
 public func feedListRequest() -> CmuxRequest {
     CmuxRequest(method: "feed.list", params: ["pending_only": .bool(true)])
 }
+
+/// `system.tree` of every window, for the tab titles (`decodeSystemTreeReply`). Without
+/// `all_windows` cmux lists only the focused window.
+public func systemTreeRequest() -> CmuxRequest {
+    CmuxRequest(method: "system.tree", params: ["all_windows": .bool(true)])
+}

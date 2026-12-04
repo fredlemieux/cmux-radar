@@ -26,21 +26,44 @@ final class RadarStore {
     @ObservationIgnored private var order: [String] = []
     var drafts: [String: String] = [:]
 
-    @ObservationIgnored private let client: any CmuxTransport
+    @ObservationIgnored let client: any CmuxTransport
     @ObservationIgnored private let home: String
+    /// cmux's state file and the transcripts, for the text the stream redacts (`RadarStore+Text`).
+    @ObservationIgnored let files: any CmuxStateReader
+    /// How long a text read waits for more events, so a burst is read once.
+    @ObservationIgnored let textDelay: Duration
+    /// Sessions waiting for a text read, the timer that starts the next pass, and whether a pass
+    /// is running (one at a time).
+    @ObservationIgnored var unresolvedText: Set<SessionID> = []
+    @ObservationIgnored var textTask: Task<Void, Never>?
+    @ObservationIgnored var resolvingText = false
+    /// Sessions the state file didn't list at their last read; bootstrap and gaps skip them.
+    @ObservationIgnored var untrackedText: Set<SessionID> = []
     /// The stream position Feed was last read at; nil until a read succeeds for this cmux boot.
     @ObservationIgnored private var bootstrappedAt: UInt64?
     /// The last answer sent to each session, until cmux reports back (`isLocked`).
     @ObservationIgnored private var locks: [SessionID: SendLock] = [:]
     @ObservationIgnored private let clock: () -> Date
+    /// Brings cmux to the front on Jump. Injected so tests never activate the real app.
+    @ObservationIgnored private let activateCmux: @MainActor () -> Void
     @ObservationIgnored private var lastBootID: String?
     @ObservationIgnored private var oldConnection: CmuxConnection?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let log = Logger(subsystem: "cmux-radar", category: "store")
 
-    init(client: any CmuxTransport, home: String, clock: @escaping () -> Date = Date.init) {
+    init(
+        client: any CmuxTransport,
+        home: String,
+        files: (any CmuxStateReader)? = nil,
+        textDelay: Duration = .milliseconds(500),
+        activateCmux: @escaping @MainActor () -> Void,
+        clock: @escaping () -> Date = Date.init,
+    ) {
+        self.activateCmux = activateCmux
         self.client = client
         self.home = home
+        self.files = files ?? DiskStateReader(home: home)
+        self.textDelay = textDelay
         self.clock = clock
     }
 
@@ -91,8 +114,10 @@ final class RadarStore {
         apply(.tick(now))
     }
 
-    private func apply(_ event: RadarEvent) {
+    func apply(_ event: RadarEvent) {
+        let before = state
         state = reduce(state, event)
+        queueText(sessionsNeedingText(after: event, from: before, to: state))
         shownAt = noteShown(state, in: shownAt, now: clock())
         let newOrder = cardModels(state, now: now, home: home).map(\.id)
         movedAt = noteMoves(newOrder, previous: order, movedAt: movedAt, now: clock())
@@ -156,6 +181,8 @@ final class RadarStore {
         for event in bootstrapEvents(listed, stamp: stamp) {
             apply(event)
         }
+        // Text and titles may have changed unseen, as decisions may have (docs/SPEC.md §3, step 5).
+        queueText(liveSessionIDs(state).subtracting(untrackedText))
     }
 
     /// Feed's open decisions, or nil when they couldn't be read. Nil never closes anything: an
@@ -195,7 +222,7 @@ extension RadarStore {
             drafts[draftKey(for: card)] = nil
         }
         if action == .jump {
-            openCmux()
+            activateCmux()
             await send(cmuxRequests(for: action, on: session))
             return
         }

@@ -1,0 +1,82 @@
+internal import Foundation
+internal import RadarCmux
+internal import RadarCore
+
+/// The end of a file, as read.
+nonisolated struct FileTail: Equatable, Sendable {
+    let text: String
+    /// The read reached the start of the file: there is nothing further back.
+    let wholeFile: Bool
+}
+
+/// cmux's Claude hook state file and the agents' transcripts: the text resolver's only file I/O.
+/// Reading and parsing both happen here, off the main actor, and only the small results come
+/// back. `DiskStateReader` reads the disk; tests use a fake. The parsing is pure, in RadarCmux.
+nonisolated protocol CmuxStateReader: Sendable {
+    /// Each session's transcript path from `~/.cmuxterm/claude-hook-sessions.json`, or nil when
+    /// the file can't be read.
+    func transcriptPaths() async -> [SessionID: String]?
+    /// The transcript's last prompt and reply, or nil when it can't be read.
+    func transcriptText(at path: String) async -> TranscriptText?
+}
+
+nonisolated struct DiskStateReader: CmuxStateReader {
+    let home: String
+
+    @concurrent
+    func transcriptPaths() async -> [SessionID: String]? {
+        guard let text = try? String(contentsOfFile: hookSessionsPath(home: home), encoding: .utf8) else {
+            return nil
+        }
+        return RadarCmux.transcriptPaths(fromHookSessions: text)
+    }
+
+    @concurrent
+    func transcriptText(at path: String) async -> TranscriptText? {
+        readTranscript(path)
+    }
+}
+
+/// The transcript's last prompt and reply: from its last `firstBytes`, or up to `maxBytes` when
+/// those miss one.
+nonisolated func readTranscript(
+    _ path: String,
+    firstBytes: Int = transcriptTailBytes,
+    maxBytes: Int = transcriptMaxTailBytes,
+) -> TranscriptText? {
+    guard let tail = readTail(path, bytes: firstBytes) else {
+        return nil
+    }
+    let text = transcriptText(tail.text)
+    guard needsWiderRead(text), !tail.wholeFile, let wider = readTail(path, bytes: maxBytes) else {
+        return text
+    }
+    return transcriptText(wider.text)
+}
+
+/// The last `bytes` of a file, without reading the rest: transcripts grow to many megabytes.
+/// Decoded line by line, leniently: a read that starts mid-file drops the line it cut through,
+/// and a line that isn't valid UTF-8 (such as one cut mid-character while the agent is still
+/// writing it) is dropped alone instead of failing the whole read.
+nonisolated func readTail(_ path: String, bytes: Int) -> FileTail? {
+    guard let handle = FileHandle(forReadingAtPath: path) else {
+        return nil
+    }
+    defer { try? handle.close() }
+    do {
+        let size = try handle.seekToEnd()
+        let start = size > UInt64(bytes) ? size - UInt64(bytes) : 0
+        try handle.seek(toOffset: start)
+        let data = try handle.readToEnd() ?? Data()
+        let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).dropFirst(start == 0 ? 0 : 1)
+        var text: [String] = []
+        for line in lines {
+            if let decoded = String(bytes: line, encoding: .utf8) {
+                text.append(decoded)
+            }
+        }
+        return FileTail(text: text.joined(separator: "\n"), wholeFile: start == 0)
+    } catch {
+        return nil
+    }
+}
