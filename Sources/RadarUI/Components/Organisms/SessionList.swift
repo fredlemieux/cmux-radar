@@ -87,7 +87,9 @@ public struct SessionList: View {
     }
 
     private func handle(_ press: KeyPress) -> KeyPress.Result {
-        guard let command = press.sessionCommand, let routed = route(command, focused: focused, in: sessions) else {
+        guard let command = press.sessionCommand, let routed = route(command, focused: focused, in: sessions),
+              keyboardMayPerform(routed, in: sessions)
+        else {
             return .ignored
         }
         actions.perform(routed)

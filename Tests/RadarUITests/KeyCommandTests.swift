@@ -53,18 +53,6 @@ struct QuickReplyTests {
         #expect(quickReply(1, in: blocked) == nil)
     }
 
-    @Test func `returns nothing for chips that need a click`() {
-        let inferred = SessionCardModel(
-            id: "s",
-            name: "s",
-            age: "1m",
-            status: .waiting,
-            replies: session.replies,
-            repliesHaveShortcuts: false,
-        )
-        #expect(quickReply(1, in: inferred) == nil)
-    }
-
     @Test(arguments: [SessionStatus.permission, .working, .idle])
     func `returns nothing unless the session is waiting`(status: SessionStatus) {
         let other = SessionCardModel(id: "s", name: "s", age: "1m", status: status, replies: session.replies)
@@ -111,5 +99,28 @@ struct SessionLookupTests {
 
     @Test func `is nil for an unknown id`() {
         #expect(session("gone", in: SampleSessions.typical) == nil)
+    }
+}
+
+struct KeyboardMayPerformTests {
+    private let options = [ReplyOption(index: 1, label: "Yes")]
+
+    @Test func `sends a chip with shortcuts`() {
+        let card = SessionCardModel(id: "s", name: "s", age: "1m", status: .waiting, replies: options)
+        #expect(keyboardMayPerform(.pick(sessionID: "s", options[0]), in: [card]))
+    }
+
+    @Test func `refuses a chip that needs a click`() {
+        let card = SessionCardModel(id: "s", name: "s", age: "1m", status: .waiting, replies: options, repliesHaveShortcuts: false)
+        #expect(!keyboardMayPerform(.pick(sessionID: "s", options[0]), in: [card]))
+    }
+
+    @Test func `refuses a chip on a card that's gone`() {
+        #expect(!keyboardMayPerform(.pick(sessionID: "s", options[0]), in: []))
+    }
+
+    @Test func `always jumps`() {
+        let card = SessionCardModel(id: "s", name: "s", age: "1m", status: .waiting, replies: options, repliesHaveShortcuts: false)
+        #expect(keyboardMayPerform(.jump(sessionID: "s"), in: [card]))
     }
 }

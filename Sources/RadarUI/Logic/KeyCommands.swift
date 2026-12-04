@@ -17,10 +17,9 @@ nonisolated func keyCommand(characters: String, isReturn: Bool, command: Bool, o
     return .pick(digit)
 }
 
-/// The quick reply a ⌘N press should send, if the session can take one right now. Chips without
-/// shortcuts (inferred under a closing question) are sent by click only.
+/// The quick reply a ⌘N press should send, if the session can take one right now.
 nonisolated func quickReply(_ index: Int, in session: SessionCardModel) -> ReplyOption? {
-    guard session.status == .waiting, session.canReply, session.repliesHaveShortcuts else {
+    guard session.status == .waiting, session.canReply else {
         return nil
     }
     for reply in session.replies where reply.index == index {
