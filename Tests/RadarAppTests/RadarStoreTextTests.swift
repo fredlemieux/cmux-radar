@@ -246,4 +246,42 @@ enum RadarStoreTextTests {
             #expect(radar.state.sessions[api]?.lastAgentMessage == nil)
         }
     }
+
+    /// A tab closed without a SessionEnd Radar saw: the tree no longer lists its surface.
+    @MainActor
+    struct ClosedTabs {
+        private let onlyWeb = #"{"id":"1","ok":true,"result":{"windows":[{"workspaces":[{"id":"W1","title":"Group 1","#
+            + #""panes":[{"surfaces":[{"id":"S2","title":"Header"}]}]}]}]}}"#
+
+        @Test func `ends a session whose tab is no longer in the tree`() async {
+            let radar = store(tree: onlyWeb)
+            await finishedTurn(radar)
+            #expect(radar.state.sessions[api]?.state == .ended)
+        }
+
+        @Test func `hides its card`() async {
+            let radar = store(tree: onlyWeb)
+            await finishedTurn(radar)
+            #expect(radar.cards.isEmpty)
+        }
+
+        @Test func `keeps a session whose tab is in the tree`() async {
+            let radar = store()
+            await finishedTurn(radar)
+            #expect(radar.state.sessions[api]?.state == .waiting)
+        }
+
+        @Test func `keeps every session when cmux can't list its tabs`() async {
+            let radar = store(tree: unreadable)
+            await finishedTurn(radar)
+            #expect(radar.state.sessions[api]?.state == .waiting)
+        }
+
+        @Test func `brings the session back when a new prompt arrives`() async {
+            let radar = store(tree: onlyWeb)
+            await finishedTurn(radar)
+            await radar.handle(prompted(seq: 3, session: api))
+            #expect(radar.state.sessions[api]?.state == .working)
+        }
+    }
 }

@@ -104,8 +104,11 @@ extension RadarStore {
         return session.state != .ended
     }
 
-    /// One `system.tree` call titles every live session. A failed call keeps the titles shown.
+    /// One `system.tree` call titles every live session and ends those whose tab is gone. A failed
+    /// or incomplete read changes nothing. The read is pinned to the stream position it was asked
+    /// at, so a session that appears while it is in flight is never judged by it.
     private func resolveTitles() async {
+        let asOf = state.sessions.values.map(\.lastSeq).max() ?? 0
         let line: String
         do {
             line = try await client.call(systemTreeRequest())
@@ -117,10 +120,23 @@ extension RadarStore {
             textLog.error("system.tree unreadable, keeping titles: \(String(describing: decodeReply(line)), privacy: .private)")
             return
         }
+        endClosedTabs(decodeLiveSurfaces(line), asOf: asOf)
         let events = titleEvents(state, titles: titles)
         for event in events {
             apply(event)
         }
         textLog.notice("resolved titles for \(events.count, privacy: .public) sessions")
+    }
+
+    /// Ends every session whose surface a complete tree read no longer lists (docs/SPEC.md §3).
+    private func endClosedTabs(_ surfaces: Set<String>?, asOf seq: UInt64) {
+        guard let surfaces else {
+            textLog.notice("system.tree incomplete, keeping every session")
+            return
+        }
+        let before = liveSessionIDs(state)
+        apply(.surfacesListed(surfaceIDs: surfaces, seq: seq))
+        let hidden = before.subtracting(liveSessionIDs(state)).count
+        textLog.notice("hid \(hidden, privacy: .public) sessions whose tab is closed")
     }
 }
