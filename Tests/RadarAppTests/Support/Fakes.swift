@@ -71,11 +71,30 @@ final class FakeStateReader: CmuxStateReader {
     private let pathReads = OSAllocatedUnfairLock(initialState: 0)
     /// When set, the first transcript read waits at it (after taking its answer).
     private let gate: Gate?
+    /// What every agent check answers; no real process is ever looked at.
+    private let agentRunning: Bool
+    private let agentChecks = OSAllocatedUnfairLock<[SessionID]>(initialState: [])
 
-    init(paths: [SessionID: String]? = [:], transcripts: [String: [TranscriptText]] = [:], gate: Gate? = nil) {
+    init(
+        paths: [SessionID: String]? = [:],
+        transcripts: [String: [TranscriptText]] = [:],
+        gate: Gate? = nil,
+        agentRunning: Bool = true,
+    ) {
         self.paths = paths
         texts = OSAllocatedUnfairLock(initialState: transcripts)
         self.gate = gate
+        self.agentRunning = agentRunning
+    }
+
+    /// The sessions whose agent was checked, in order.
+    var checkedAgents: [SessionID] {
+        agentChecks.withLock(\.self)
+    }
+
+    func isAgentRunning(_ id: SessionID) async -> Bool {
+        agentChecks.withLock { $0.append(id) }
+        return agentRunning
     }
 
     /// The paths of every transcript read, in order.

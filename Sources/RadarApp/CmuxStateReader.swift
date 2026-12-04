@@ -1,3 +1,4 @@
+internal import Darwin
 internal import Foundation
 internal import RadarCmux
 internal import RadarCore
@@ -18,6 +19,9 @@ nonisolated protocol CmuxStateReader: Sendable {
     func transcriptPaths() async -> [SessionID: String]?
     /// The transcript's last prompt and reply, or nil when it can't be read.
     func transcriptText(at path: String) async -> TranscriptText?
+    /// Whether the agent process cmux recorded for the session is the one running now. False when
+    /// that can't be told (docs/SPEC.md §4, `reply`).
+    func isAgentRunning(_ id: SessionID) async -> Bool
 }
 
 nonisolated struct DiskStateReader: CmuxStateReader {
@@ -35,6 +39,28 @@ nonisolated struct DiskStateReader: CmuxStateReader {
     func transcriptText(at path: String) async -> TranscriptText? {
         readTranscript(path)
     }
+
+    @concurrent
+    func isAgentRunning(_ id: SessionID) async -> Bool {
+        guard let text = try? String(contentsOfFile: hookSessionsPath(home: home), encoding: .utf8),
+              let record = agentProcess(of: id, fromHookSessions: text)
+        else {
+            return false
+        }
+        return canType(record: record, liveProcess: runningProcess(pid: record.pid))
+    }
+}
+
+/// The process running as `pid` now, with its start time; nil when there is none. Read the way cmux
+/// reads it (`AgentPIDProcessIdentity.init?(pid:)`, Sources/AgentPIDProcessIdentity.swift:14 in
+/// cmux 0.64.22), so the two compare exactly.
+nonisolated func runningProcess(pid: Int32) -> AgentProcess? {
+    var info = proc_bsdinfo()
+    let expected = Int32(MemoryLayout<proc_bsdinfo>.stride)
+    guard pid > 0, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, expected) == expected else {
+        return nil
+    }
+    return AgentProcess(pid: pid, startSeconds: Int64(info.pbi_start_tvsec), startMicroseconds: Int64(info.pbi_start_tvusec))
 }
 
 /// The transcript's last prompt and reply: from its last `firstBytes`, or up to `maxBytes` when

@@ -213,6 +213,10 @@ extension RadarStore {
 
     /// Re-checks the action against the session as it is now, then sends it.
     func perform(_ intent: CardIntent, on cardID: String, shown: String?) async {
+        if let refusal = await typingRefusal(intent, on: cardID, shown: shown) {
+            notice = refusal
+            return
+        }
         let now = clock()
         guard let session = state.sessions[SessionID(cardID)], let action = checkedAction(intent, on: session, shown: shown, at: now) else {
             return
@@ -280,18 +284,10 @@ extension RadarStore {
             }
             if reply != .success {
                 log.error("\(request.method, privacy: .public) failed: \(String(describing: reply), privacy: .public)")
-                notice = "cmux didn't accept \(request.method): \(String(describing: reply))"
+                notice = sendFailureNotice(request.method, reply)
                 return sendOutcome(failedAt: index)
             }
         }
         return sendOutcome(failedAt: nil)
     }
-}
-
-/// Why an action wasn't sent, for the notice line.
-nonisolated func refusalNotice(for action: SessionAction) -> String {
-    if case .reply = action {
-        return "Radar only types into a session that is waiting and has a terminal tab to type into."
-    }
-    return "This decision is no longer open, or Feed has stopped waiting for it. Jump to the tab to answer it there."
 }
