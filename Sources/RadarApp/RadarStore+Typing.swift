@@ -2,44 +2,76 @@ internal import os
 internal import RadarCmux
 internal import RadarCore
 
-// The safety check before Radar types into a tab (docs/SPEC.md §4, `reply`). Counts and reasons
-// only are logged, never content.
+// Sending answers, and the safety check before Radar types into a tab (docs/SPEC.md §4, `reply`): the agent cmux
+// recorded must be running now, in that tab, in the foreground of its terminal. Only the check's
+// outcome is logged, never content.
 
 private let typingLog = Logger(subsystem: "cmux-radar", category: "typing")
 
 extension RadarStore {
-    /// A reply (typed text or a numbered chip) lands in the tab, so the agent that owns it must
-    /// still be running: once it exits, the tab is a shell and the text would run as a command.
-    /// Checked before the other checks, so nothing can change the session between them and the
-    /// send. A session that fails is marked, and its card offers Jump only. Feed answers don't type.
-    /// Returns the notice to show when typing is refused, nil when it may go ahead.
+    /// A reply (typed text or a numbered chip) lands in the tab. If the agent isn't in front of it,
+    /// the tab may be at a shell prompt and the text would run as a command. Feed answers don't
+    /// type and aren't checked. A refused session is marked Jump only (`typingRefused`); every reply
+    /// checks again anyway. Returns the notice to show when typing is refused, nil otherwise.
     func typingRefusal(_ intent: CardIntent, on cardID: String, shown: String?) async -> String? {
         let id = SessionID(cardID)
-        guard let session = state.sessions[id], case .reply? = sessionAction(for: intent, on: session, shown: shown) else {
+        guard let session = state.sessions[id], case .reply? = sessionAction(for: intent, on: session, shown: shown),
+              let surfaceID = session.surfaceID
+        else {
             return nil
         }
-        guard await files.isAgentRunning(id) else {
-            typingLog.notice("reply refused: the agent process isn't running")
-            apply(.agentExited(id))
-            return "That agent has exited, so Radar won't type into its tab. Jump to see it."
+        let check = await files.agentCheck(id, typingInto: surfaceID)
+        guard check == .running else {
+            typingLog.notice("reply refused: \(String(describing: check), privacy: .public)")
+            apply(.typingRefused(id, seq: session.lastSeq))
+            return typingNotice(for: check)
         }
         return nil
     }
-}
 
-/// What to tell the user when cmux didn't accept a call. A closed tab gets a plain explanation
-/// instead of cmux's raw error.
-nonisolated func sendFailureNotice(_ method: String, _ reply: CmuxReply) -> String {
-    if isClosedTab(reply) {
-        return "That tab is closed. Jump or open cmux to find the session."
+    /// The check again, right before Enter.
+    func agentStillTypeable(_ session: Session) async -> Bool {
+        guard let surfaceID = session.surfaceID else {
+            return false
+        }
+        let check = await files.agentCheck(session.id, typingInto: surfaceID)
+        if check != .running {
+            typingLog.notice("enter withheld: \(String(describing: check), privacy: .public)")
+        }
+        return check == .running
     }
-    return "cmux didn't accept \(method): \(String(describing: reply))"
+
+    /// Sends `requests` in order, stopping at the first cmux doesn't accept. A Feed reply's `ok`
+    /// only means cmux took it: cmux 0.64.22 answers `delivered: true` even when Feed has stopped
+    /// waiting, so an answer after the timeout is lost. The countdown (from Feed's `created_at`)
+    /// and the reply margin are what keep answers inside the window.
+    /// When typing, the agent is checked again before Enter, the keystroke that would run the text.
+    @discardableResult
+    func send(_ requests: [CmuxRequest], typingInto typing: Session? = nil) async -> SendOutcome {
+        for (index, request) in requests.enumerated() {
+            if index > 0, let typing, await !agentStillTypeable(typing) {
+                return .enterWithheld
+            }
+            let reply: CmuxReply
+            do {
+                reply = try await decodeReply(client.call(request))
+            } catch {
+                reply = .failed(code: "socket", message: String(describing: error))
+            }
+            if reply != .success {
+                typingLog.error("\(request.method, privacy: .public) failed: \(String(describing: reply), privacy: .public)")
+                notice = sendFailureNotice(request.method, reply)
+                return sendOutcome(failedAt: index)
+            }
+        }
+        return sendOutcome(failedAt: nil)
+    }
 }
 
-/// Why an action wasn't sent, for the notice line.
-nonisolated func refusalNotice(for action: SessionAction) -> String {
+/// The session a send types into, for the check before Enter; nil for anything that doesn't type.
+nonisolated func typingTarget(_ action: SessionAction, _ session: Session) -> Session? {
     if case .reply = action {
-        return "Radar only types into a session that is waiting and has a terminal tab to type into."
+        return session
     }
-    return "This decision is no longer open, or Feed has stopped waiting for it. Jump to the tab to answer it there."
+    return nil
 }

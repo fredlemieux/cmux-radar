@@ -62,6 +62,7 @@ private func store(_ transport: FakeTransport, clock: Clock, files: FakeStateRea
 }
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 enum RadarStoreTypingTests {
     /// Replies type into the tab, so they go out only while the agent that owns it is running.
     @MainActor
@@ -81,44 +82,81 @@ enum RadarStoreTypingTests {
         private let notATerminal = #"{"id":"1","ok":false,"error":{"code":"invalid_params","message":"Surface is not a terminal"}}"#
 
         @Test func `types the reply while the agent is running`() async {
-            let (radar, transport) = await waiting(FakeStateReader(agentRunning: true))
+            let (radar, transport) = await waiting(FakeStateReader(agent: [.running]))
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(transport.count("surface.send_text") == 1)
         }
 
-        @Test func `checks the session's own agent before typing`() async {
-            let files = FakeStateReader(agentRunning: true)
+        @Test func `presses Enter while the agent is still running`() async {
+            let (radar, transport) = await waiting(FakeStateReader(agent: [.running]))
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            #expect(transport.count("surface.send_key") == 1)
+        }
+
+        @Test func `checks the session's own agent in the tab it types into`() async {
+            let files = FakeStateReader(agent: [.running])
             let (radar, _) = await waiting(files)
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
-            #expect(files.checkedAgents == [SessionID(sessionID)])
+            #expect(files.checkedAgents.first == "\(sessionID) in S1")
+        }
+
+        @Test func `checks again right before Enter`() async {
+            let files = FakeStateReader(agent: [.running])
+            let (radar, _) = await waiting(files)
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            #expect(files.checkedAgents.count == 2)
         }
 
         @Test func `types nothing once the agent has exited`() async {
-            let (radar, transport) = await waiting(FakeStateReader(agentRunning: false))
+            let (radar, transport) = await waiting(FakeStateReader(agent: [.exited]))
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(transport.count("surface.send_text") == 0)
         }
 
         @Test func `types no numbered chip once the agent has exited`() async {
-            let (radar, transport) = await waiting(FakeStateReader(agentRunning: false))
+            let (radar, transport) = await waiting(FakeStateReader(agent: [.exited]))
             await radar.perform(.pick(1), on: sessionID, shown: nil)
             #expect(transport.count("surface.send_text") == 0)
         }
 
+        @Test func `types nothing when the agent now runs in another tab`() async {
+            let (radar, transport) = await waiting(FakeStateReader(agent: [.otherTab]))
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            #expect(transport.count("surface.send_text") == 0)
+        }
+
         @Test func `says the agent has exited`() async {
-            let (radar, _) = await waiting(FakeStateReader(agentRunning: false))
+            let (radar, _) = await waiting(FakeStateReader(agent: [.exited]))
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(radar.notice == "That agent has exited, so Radar won't type into its tab. Jump to see it.")
         }
 
-        @Test func `offers only Jump once the agent has exited`() async {
-            let (radar, _) = await waiting(FakeStateReader(agentRunning: false))
+        @Test func `says it can't confirm an agent it has no record of`() async {
+            let (radar, _) = await waiting(FakeStateReader(agent: [.unconfirmed]))
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            #expect(radar.notice == "Radar can't confirm this agent is running in its tab, so it won't type into it. Jump to answer there.")
+        }
+
+        @Test func `offers only Jump once typing is refused`() async {
+            let (radar, _) = await waiting(FakeStateReader(agent: [.exited]))
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(radar.cards.first?.canReply == false)
         }
 
+        @Test func `withholds Enter when the agent leaves after the text`() async {
+            let (radar, transport) = await waiting(FakeStateReader(agent: [.running, .exited]))
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            #expect(transport.count("surface.send_key") == 0)
+        }
+
+        @Test func `says Enter was withheld`() async {
+            let (radar, _) = await waiting(FakeStateReader(agent: [.running, .exited]))
+            await radar.perform(.reply("go"), on: sessionID, shown: nil)
+            #expect(radar.notice?.hasPrefix("The text reached the tab, but the agent left before Enter") == true)
+        }
+
         @Test func `doesn't check the agent for a Feed answer`() async {
-            let files = FakeStateReader(agentRunning: false)
+            let files = FakeStateReader(agent: [.exited])
             let transport = FakeTransport(replies: ["feed.list": [feedList(["r1"])]])
             let clock = Clock()
             let radar = store(transport, clock: clock, files: files)
@@ -129,7 +167,7 @@ enum RadarStoreTypingTests {
         }
 
         @Test func `says the tab is closed when cmux has no terminal for it`() async {
-            let (radar, _) = await waiting(FakeStateReader(agentRunning: true), replies: ["surface.send_text": [notATerminal]])
+            let (radar, _) = await waiting(FakeStateReader(agent: [.running]), replies: ["surface.send_text": [notATerminal]])
             await radar.perform(.reply("go"), on: sessionID, shown: nil)
             #expect(radar.notice == "That tab is closed. Jump or open cmux to find the session.")
         }

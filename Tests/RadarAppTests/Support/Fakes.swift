@@ -71,30 +71,34 @@ final class FakeStateReader: CmuxStateReader {
     private let pathReads = OSAllocatedUnfairLock(initialState: 0)
     /// When set, the first transcript read waits at it (after taking its answer).
     private let gate: Gate?
-    /// What every agent check answers; no real process is ever looked at.
-    private let agentRunning: Bool
-    private let agentChecks = OSAllocatedUnfairLock<[SessionID]>(initialState: [])
+    /// What the agent checks answer, in turn (the last repeats); no real process is ever looked at.
+    private let checks: OSAllocatedUnfairLock<[AgentCheck]>
+    private let agentChecks = OSAllocatedUnfairLock<[String]>(initialState: [])
 
     init(
         paths: [SessionID: String]? = [:],
         transcripts: [String: [TranscriptText]] = [:],
         gate: Gate? = nil,
-        agentRunning: Bool = true,
+        agent checks: [AgentCheck] = [.running],
     ) {
         self.paths = paths
         texts = OSAllocatedUnfairLock(initialState: transcripts)
         self.gate = gate
-        self.agentRunning = agentRunning
+        self.checks = OSAllocatedUnfairLock(initialState: checks)
     }
 
-    /// The sessions whose agent was checked, in order.
-    var checkedAgents: [SessionID] {
+    /// Each agent check, as `session in surface`, in order.
+    var checkedAgents: [String] {
         agentChecks.withLock(\.self)
     }
 
-    func isAgentRunning(_ id: SessionID) async -> Bool {
-        agentChecks.withLock { $0.append(id) }
-        return agentRunning
+    func agentCheck(_ id: SessionID, typingInto surfaceID: String) async -> AgentCheck {
+        agentChecks.withLock { $0.append("\(id) in \(surfaceID)") }
+        return checks.withLock { checks in
+            let answer = checks.first ?? .unconfirmed
+            checks = checks.count > 1 ? Array(checks.dropFirst()) : checks
+            return answer
+        }
     }
 
     /// The paths of every transcript read, in order.

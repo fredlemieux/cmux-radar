@@ -81,6 +81,8 @@ nonisolated enum SendOutcome: Equatable {
     case nothingSent
     /// Some calls went through (typed text, but no Enter): a retry would type it again.
     case partlySent
+    /// The text went through, but the agent check failed before Enter, so Radar didn't press it.
+    case enterWithheld
 }
 
 /// The outcome of sending, given the index of the call that failed (nil: none did).

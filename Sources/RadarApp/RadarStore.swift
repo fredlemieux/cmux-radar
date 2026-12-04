@@ -18,7 +18,7 @@ final class RadarStore {
 
     private(set) var now = Date()
     /// The last thing that went wrong with an answer, shown under the popover until the next one.
-    private(set) var notice: String?
+    var notice: String?
     /// When each open decision first appeared (`noteShown`); a card is inert until it is armed.
     private(set) var shownAt: [String: Date] = [:]
     /// When each card last changed place in the list (`noteMoves`); it is inert until settled.
@@ -211,7 +211,8 @@ extension RadarStore {
         Task { await perform(intent, on: cardID, shown: shown) }
     }
 
-    /// Re-checks the action against the session as it is now, then sends it.
+    /// Re-checks the action against the session as it is now, then sends it. Nothing may await
+    /// between `typingRefusal` and `send`: the check must describe the tab as the text arrives.
     func perform(_ intent: CardIntent, on cardID: String, shown: String?) async {
         if let refusal = await typingRefusal(intent, on: cardID, shown: shown) {
             notice = refusal
@@ -232,15 +233,15 @@ extension RadarStore {
         }
         let lock = SendLock(since: now, lastSeq: session.lastSeq, requestID: session.pending?.requestID, sending: true)
         locks[session.id] = lock
-        let outcome = await send(cmuxRequests(for: action, on: session))
+        let outcome = await send(cmuxRequests(for: action, on: session), typingInto: typingTarget(action, session))
         locks[session.id] = outcome == .nothingSent ? nil : SendLock(
             since: clock(),
             lastSeq: lock.lastSeq,
             requestID: lock.requestID,
             sending: false,
         )
-        if outcome == .partlySent {
-            notice = "The text reached the tab but Enter didn't. Press Enter there instead of sending it again."
+        if let partly = outcomeNotice(outcome) {
+            notice = partly
         }
     }
 
@@ -267,27 +268,5 @@ extension RadarStore {
             return nil
         }
         return action
-    }
-
-    /// Sends `requests` in order, stopping at the first cmux doesn't accept. A Feed reply's `ok`
-    /// only means cmux took it: cmux 0.64.22 answers `delivered: true` even when Feed has stopped
-    /// waiting, so an answer after the timeout is lost. The countdown (from Feed's `created_at`)
-    /// and the reply margin are what keep answers inside the window.
-    @discardableResult
-    private func send(_ requests: [CmuxRequest]) async -> SendOutcome {
-        for (index, request) in requests.enumerated() {
-            let reply: CmuxReply
-            do {
-                reply = try await decodeReply(client.call(request))
-            } catch {
-                reply = .failed(code: "socket", message: String(describing: error))
-            }
-            if reply != .success {
-                log.error("\(request.method, privacy: .public) failed: \(String(describing: reply), privacy: .public)")
-                notice = sendFailureNotice(request.method, reply)
-                return sendOutcome(failedAt: index)
-            }
-        }
-        return sendOutcome(failedAt: nil)
     }
 }

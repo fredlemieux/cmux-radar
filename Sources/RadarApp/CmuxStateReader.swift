@@ -19,9 +19,8 @@ nonisolated protocol CmuxStateReader: Sendable {
     func transcriptPaths() async -> [SessionID: String]?
     /// The transcript's last prompt and reply, or nil when it can't be read.
     func transcriptText(at path: String) async -> TranscriptText?
-    /// Whether the agent process cmux recorded for the session is the one running now. False when
-    /// that can't be told (docs/SPEC.md §4, `reply`).
-    func isAgentRunning(_ id: SessionID) async -> Bool
+    /// Whether typing into `surfaceID` reaches the session's agent (docs/SPEC.md §4, `reply`).
+    func agentCheck(_ id: SessionID, typingInto surfaceID: String) async -> AgentCheck
 }
 
 nonisolated struct DiskStateReader: CmuxStateReader {
@@ -41,26 +40,30 @@ nonisolated struct DiskStateReader: CmuxStateReader {
     }
 
     @concurrent
-    func isAgentRunning(_ id: SessionID) async -> Bool {
-        guard let text = try? String(contentsOfFile: hookSessionsPath(home: home), encoding: .utf8),
-              let record = agentProcess(of: id, fromHookSessions: text)
-        else {
-            return false
-        }
-        return canType(record: record, liveProcess: runningProcess(pid: record.pid))
+    func agentCheck(_ id: SessionID, typingInto surfaceID: String) async -> AgentCheck {
+        let text = try? String(contentsOfFile: hookSessionsPath(home: home), encoding: .utf8)
+        let record = text.flatMap { agentRecord(of: id, fromHookSessions: $0) }
+        return checkAgent(record, typingInto: surfaceID, live: record.flatMap { runningProcess(pid: $0.process.pid) })
     }
 }
 
-/// The process running as `pid` now, with its start time; nil when there is none. Read the way cmux
-/// reads it (`AgentPIDProcessIdentity.init?(pid:)`, Sources/AgentPIDProcessIdentity.swift:14 in
-/// cmux 0.64.22), so the two compare exactly.
-nonisolated func runningProcess(pid: Int32) -> AgentProcess? {
+/// The process running as `pid` now, with what decides whether it has its terminal; nil when there
+/// is none. The identity is read the way cmux reads it (`AgentPIDProcessIdentity.init?(pid:)`,
+/// Sources/AgentPIDProcessIdentity.swift:14 in cmux 0.64.22), so the two compare exactly.
+nonisolated func runningProcess(pid: Int32) -> LiveProcess? {
     var info = proc_bsdinfo()
     let expected = Int32(MemoryLayout<proc_bsdinfo>.stride)
     guard pid > 0, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, expected) == expected else {
         return nil
     }
-    return AgentProcess(pid: pid, startSeconds: Int64(info.pbi_start_tvsec), startMicroseconds: Int64(info.pbi_start_tvusec))
+    let identity = AgentProcess(pid: pid, startSeconds: Int64(info.pbi_start_tvsec), startMicroseconds: Int64(info.pbi_start_tvusec))
+    return LiveProcess(
+        identity: identity,
+        status: info.pbi_status,
+        group: info.pbi_pgid,
+        terminal: info.e_tdev,
+        terminalForegroundGroup: info.e_tpgid,
+    )
 }
 
 /// The transcript's last prompt and reply: from its last `firstBytes`, or up to `maxBytes` when
