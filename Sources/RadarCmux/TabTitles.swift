@@ -99,9 +99,9 @@ func surfaceIDs(in windows: [WireTreeWindow]) -> Set<String>? {
     return ids
 }
 
-/// A pane's surfaces, and the ids it lists alongside them (cmux leaves a surface without a pane
-/// out of `surfaces`,
-/// TerminalController+ControlSystemContext.swift:159 in cmux 0.64.22).
+/// A pane's surfaces, and the ids it lists alongside them. In cmux 0.64.22 both come from the same
+/// pane tabs (RemoteTmuxControlTopology.swift), so `surface_ids` adds nothing today; it is merged
+/// only so a surface either list names is never taken for closed.
 func surfaceIDs(in panes: [WireTreePane]) -> Set<String>? {
     var ids = Set<String>()
     for pane in panes {

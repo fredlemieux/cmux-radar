@@ -11,7 +11,8 @@ public enum CmuxReply: Equatable, Sendable {
 
 /// cmux's answer to a surface call whose tab is gone. In cmux 0.64.22 a surface id the workspace
 /// no longer holds reads as "Surface is not a terminal" (`invalid_params`), or `not_found` when
-/// the workspace went too (TerminalController.swift, `surface.send_text`).
+/// the workspace went too (TerminalController.swift:5466, `surface.send_text`). The message is
+/// cmux's English literal for that version; a browser surface gets the same answer.
 public func isClosedTab(_ reply: CmuxReply) -> Bool {
     guard case let .failed(code, message) = reply else {
         return false
