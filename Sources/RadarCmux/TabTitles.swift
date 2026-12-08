@@ -136,6 +136,7 @@ func isStatusGlyph(_ character: Character) -> Bool {
     if statusGlyphs.contains(character) {
         return true
     }
+    // muter:disable next-line SwapRangeOperator: a half-open range does not fit the declared type
     let braille: ClosedRange<UInt32> = 0x2800 ... 0x28FF
     return character.unicodeScalars.count == 1 && braille.contains(character.unicodeScalars.first?.value ?? 0)
 }

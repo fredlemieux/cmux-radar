@@ -29,7 +29,7 @@ fi
 {
   echo "executable: $(command -v swift)"
   echo "arguments:"
-  printf -- '- %s\n' test --skip StorySnapshotTests --scratch-path .build-mutate --disable-get-task-allow-entitlement -Xswiftc -no-warnings-as-errors
+  printf -- '- %s\n' test --skip StorySnapshotTests --scratch-path .build-mutate --disable-get-task-allow-entitlement
   for flag in $(scripts/swift-test-flags.sh); do printf -- '- %s\n' "$flag"; done
   cat <<'YAML'
 exclude:
@@ -41,6 +41,7 @@ exclude:
 - Sources/RadarUI/Theme/Theme.swift
 - Sources/RadarStories
 - Sources/RadarCatalog
+- Sources/RadarApp/RadarApp.swift
 - Sources/RadarCmux/CmuxSocket.swift
 - Sources/RadarCmux/UnixSocket.swift
 - Sources/RadarSnapshot/Render.swift
@@ -48,6 +49,9 @@ exclude:
 excludeCalls: []
 YAML
 } > muter.conf.yml
+
+# Mutants may only add warnings; Package.swift keeps warnings as warnings while this is set.
+export RADAR_MUTATING=1
 
 # Muter copies the repo; resolve dependencies first so the copy never has to fetch.
 swift package --scratch-path .build-mutate resolve >/dev/null

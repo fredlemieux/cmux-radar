@@ -27,10 +27,11 @@ jobs:
     needs: visibility
     if: needs.visibility.outputs.public == 'true'
     runs-on: macos-26
-    timeout-minutes: 60
+    # A full run takes about 35 minutes on 10 cores; the runner has 3, and Muter builds first.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Muter
-        run: brew install muter-mutation-testing/formulae/muter
+        run: scripts/install-muter.sh "$RUNNER_TEMP/muter"
       - name: Mutate everything
         run: scripts/mutate.sh

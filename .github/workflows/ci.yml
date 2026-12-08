@@ -56,7 +56,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install Muter
-        run: brew install muter-mutation-testing/formulae/muter
+        run: scripts/install-muter.sh "$RUNNER_TEMP/muter"
       - name: Mutate changed sources
         run: scripts/mutate.sh --changed "origin/${{ github.base_ref }}"
 
