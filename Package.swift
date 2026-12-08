@@ -1,10 +1,14 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+/// Mutants can leave a value unused, which is a warning. `scripts/mutate.sh` sets this so a mutant
+/// that only adds a warning still builds and its tests run.
+let mutating = Context.environment["RADAR_MUTATING"] != nil
+
 /// Compiler settings shared by every target. See docs/standards.md §1.
 let strict: [SwiftSetting] = [
     .swiftLanguageMode(.v6),
-    .treatAllWarnings(as: .error),
+    .treatAllWarnings(as: mutating ? .warning : .error),
     .enableUpcomingFeature("ExistentialAny"),
     .enableUpcomingFeature("InternalImportsByDefault"),
     .enableUpcomingFeature("MemberImportVisibility"),
