@@ -41,6 +41,7 @@ exclude:
 - Sources/RadarUI/Theme/Theme.swift
 - Sources/RadarStories
 - Sources/RadarCatalog
+- Sources/RadarApp/RadarApp.swift
 - Sources/RadarCmux/CmuxSocket.swift
 - Sources/RadarCmux/UnixSocket.swift
 - Sources/RadarSnapshot/Render.swift
