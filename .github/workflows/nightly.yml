@@ -31,6 +31,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Muter
-        run: brew install muter-mutation-testing/formulae/muter
+        run: scripts/install-muter.sh "$RUNNER_TEMP/muter"
       - name: Mutate everything
         run: scripts/mutate.sh
